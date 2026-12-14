@@ -31,6 +31,7 @@
         const el = document.createElement('div');
         el.className = 'white-key';
         el.style.left = (whiteIndex * WHITE_WIDTH) + 'px';
+        el.style.width = WHITE_WIDTH + 'px';
         el.dataset.midi = midi;
         attachEvents(el, midi);
         const label = document.createElement('span');
@@ -48,6 +49,7 @@
       const el = document.createElement('div');
       el.className = 'black-key';
       el.style.left = (wi * WHITE_WIDTH - 12) + 'px';
+      el.style.width = '22px';
       el.dataset.midi = midi;
       attachEvents(el, midi);
       const label = document.createElement('span');

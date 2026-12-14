@@ -272,4 +272,8 @@ footer {
 @media (max-width: 720px) {
   .kb-help { display: none; }
   #score svg { max-width: 100%; }
+  button, select { min-height: 44px; font-size: 1rem; padding: 8px 14px; }
+  .editor-controls { gap: 10px; }
+  .editor-controls input[type="file"] { max-width: 200px; }
+  #ed-practice.primary { width: 100%; margin-left: 0; }
 }

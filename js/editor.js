@@ -25,6 +25,7 @@
     acc: 'auto',
     erase: false,
     zoom: 1,
+    pianoInput: false,
     lines: { S: [], A: [], T: [], B: [] },
     durs: { S: [], A: [], T: [], B: [] },
     pdfDoc: null,
@@ -47,6 +48,7 @@
       key: document.getElementById('ed-key'),
       zoom: document.getElementById('ed-zoom'),
       erase: document.getElementById('ed-erase'),
+      piano: document.getElementById('ed-piano'),
       undo: document.getElementById('ed-undo'),
       clearVoice: document.getElementById('ed-clear-voice'),
       clearAll: document.getElementById('ed-clear-all'),
@@ -90,6 +92,10 @@
       state.erase = !state.erase;
       els.erase.classList.toggle('active', state.erase);
     });
+    els.piano.addEventListener('click', () => {
+      state.pianoInput = !state.pianoInput;
+      els.piano.classList.toggle('active', state.pianoInput);
+    });
     els.undo.addEventListener('click', undo);
     els.clearVoice.addEventListener('click', () => { clearVoice(state.voice); });
     els.clearAll.addEventListener('click', clearAll);
@@ -101,6 +107,45 @@
 
     els.score.addEventListener('pointerdown', onStaffClick);
     state.started = true;
+    render();
+  }
+
+  /* ---------- Saisie au clavier pianoforte ---------- */
+
+  const FLAT_KEYS = ['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'];
+  const STEP_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+  /* Convertit une touche du piano (MIDI) en note {sp, alt} avec l'orthographe
+     adaptée à la tonalité (dièses sur les tonalités dièse, bémols sinon). */
+  function midiToPitch(midi) {
+    const octave = Math.floor(midi / 12) - 1;
+    const preferFlat = FLAT_KEYS.includes(state.key);
+    let best = null;
+    for (let si = 0; si < 7; si++) {
+      const step = T.STEPS[si];
+      const natural = (octave + 1) * 12 + STEP_SEMI[step];
+      const alter = midi - natural;
+      if (alter < -2 || alter > 2) { continue; }
+      const keyAlter = T.KEYS[state.key][step] || 0;
+      let score = alter === keyAlter ? 0 : Math.abs(alter) + 1;
+      if (alter !== 0 && ((alter < 0) === preferFlat)) { score -= 0.5; }
+      if (!best || score < best.score) {
+        best = { score, sp: octave * 7 + si, alt: alter === keyAlter ? null : alter };
+      }
+    }
+    return best;
+  }
+
+  function pianoCaptureActive() {
+    return state.pianoInput && !els.panel.classList.contains('hidden');
+  }
+
+  function addPianoNote(midi) {
+    const pitch = midiToPitch(midi);
+    if (!pitch) { return; }
+    if (state.erase) { eraseNear(pitch.sp); return; }
+    state.lines[state.voice].push({ sp: pitch.sp, alt: pitch.alt });
+    state.durs[state.voice].push(state.dur);
     render();
   }
 
@@ -394,6 +439,8 @@
   window.SatbEditor = {
     init,
     exportScore,
+    pianoCaptureActive,
+    addPianoNote,
     setStartHandler(fn) { startHandler = fn; },
   };
 })();

@@ -386,6 +386,10 @@
   K.build(el.kb);
   K.setPressHandler((midi) => {
     playKeyPress(midi);
+    if (window.SatbEditor.pianoCaptureActive()) {
+      window.SatbEditor.addPianoNote(midi);
+      return;
+    }
     handleInput(midi);
   });
   window.SatbEditor.init();
