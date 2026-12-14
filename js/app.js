@@ -267,6 +267,7 @@
   }
 
   function openGhModal() {
+    el.ghModal.style.display = 'flex';
     el.ghModal.classList.remove('hidden');
     ghShowError('');
     el.ghClientId.value = ghClientId();
@@ -282,6 +283,7 @@
   }
 
   function closeGhModal() {
+    el.ghModal.style.display = 'none';
     el.ghModal.classList.add('hidden');
     if (ghPoll) { ghPoll.cancelled = true; ghPoll = null; }
   }
