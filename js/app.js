@@ -217,7 +217,9 @@
       (state.loop.on ? ' — boucle m.' + state.loop.start + '→' + state.loop.end : '');
   }
 
-  const scoreCache = new Map(); /* url → données déjà analysées (rechargement instantané) */
+  const scoreCache = new Map();      /* url → texte MusicXML (mémoire) */
+  const parsedCache = new Map();     /* url → données analysées (mémoire) */
+  const SCORE_CACHE_NAME = 'satb-scores-v1';
 
   function fetchWithTimeout(url, headers) {
     const ctrl = new AbortController();
@@ -226,9 +228,60 @@
       .finally(() => clearTimeout(timer));
   }
 
+  /* Texte d'une partition : mémoire → stockage local (Cache API) → réseau. */
+  async function scoreText(url, headers) {
+    if (scoreCache.has(url)) { return { text: scoreCache.get(url), from: 'mémoire' }; }
+    try {
+      if (window.caches) {
+        const c = await window.caches.open(SCORE_CACHE_NAME);
+        const hit = await c.match(url);
+        if (hit) {
+          const text = await hit.text();
+          scoreCache.set(url, text);
+          return { text, from: 'stockage local' };
+        }
+      }
+    } catch (e) { /* stockage indisponible : réseau */ }
+    const res = await fetchWithTimeout(url, headers);
+    if (!res.ok) { throw new Error('HTTP ' + res.status); }
+    const text = await res.text();
+    scoreCache.set(url, text);
+    try {
+      if (window.caches) {
+        const c = await window.caches.open(SCORE_CACHE_NAME);
+        await c.put(url, new Response(text, { headers: { 'Content-Type': 'text/xml' } }));
+      }
+    } catch (e) { /* quotas ou navigation privée : on continue sans stocker */ }
+    return { text, from: 'réseau' };
+  }
+
+  function scoreData(url) {
+    if (parsedCache.has(url)) { return parsedCache.get(url); }
+    if (!scoreCache.has(url)) { return null; }
+    const data = E.parseMusicXml(scoreCache.get(url));
+    parsedCache.set(url, data);
+    return data;
+  }
+
+  /* Préchargement discret des autres partitions de la bibliothèque. */
+  function prefetchLibrary() {
+    if (navigator.onLine === false) { return; }
+    const cfg = libraryConfig();
+    const headers = {};
+    if (cfg.repo.indexOf('api.github.com') !== -1) { return; }
+    Array.from(el.lib.options).forEach((opt) => {
+      const url = opt.value;
+      if (!url || scoreCache.has(url)) { return; }
+      setTimeout(() => {
+        scoreText(url, headers).then(() => scoreData(url)).catch(() => { /* silencieux */ });
+      }, 400);
+    });
+  }
+
   async function loadScoreFromUrl(url, title) {
-    if (scoreCache.has(url)) {
-      loadScoreData(scoreCache.get(url), title);
+    const cachedData = scoreData(url);
+    if (cachedData) {
+      loadScoreData(cachedData, title);
       return;
     }
     setFeedback('Chargement de « ' + title + ' »…', 'info');
@@ -239,12 +292,12 @@
         const token = ghToken();
         if (token) { headers.Authorization = 'Bearer ' + token; }
       }
-      const res = await fetchWithTimeout(url, headers);
-      if (!res.ok) { throw new Error('HTTP ' + res.status); }
-      setFeedback('Analyse de « ' + title + ' »…', 'info');
-      const data = E.parseMusicXml(await res.text());
-      scoreCache.set(url, data);
+      const { text, from } = await scoreText(url, headers);
+      setFeedback('Analyse de « ' + title + ' »… (' + from + ')', 'info');
+      const data = E.parseMusicXml(text);
+      parsedCache.set(url, data);
       loadScoreData(data, title);
+      setTimeout(prefetchLibrary, 2500);
     } catch (e) {
       const msg = e && e.name === 'AbortError' ? 'délai dépassé — réessayez' : e.message;
       setFeedback('✘ Impossible de lire la partition : ' + msg, 'bad');
@@ -476,7 +529,8 @@
     const output = A.createOutput();
     const beat = 60 / state.bpm;
     const ac = A.audioContext();
-    const base = ac.currentTime + 0.12;
+    const COUNT_IN = 4;
+    const base = ac.currentTime + 0.12 + COUNT_IN * beat;
     const uiTimers = [];
     const voices = onlyVoice ? [state.voice] : T.VOICES;
     const startM = state.loop.on ? state.loop.start : 1;
@@ -513,9 +567,24 @@
       setFeedback('À toi : joue la ligne ' + T.VOICE_LABELS[state.voice] + ' (en bleu).', 'info');
     }, (base - ac.currentTime + maxBeats * beat) * 1000));
 
+    /* Décompte avant le départ : tics sonores + affichage 4-3-2-1. */
+    for (let i = 0; i < COUNT_IN; i++) {
+      const when = base - (COUNT_IN - i) * beat;
+      const n = COUNT_IN - i;
+      A.playTone(i === 0 ? 96 : 91, when, 0.1, i === 0 ? 0.22 : 0.13, output);
+      uiTimers.push(setTimeout(() => {
+        setFeedback('▶ Préparez-vous… départ dans ' + n + (i === 0 ? ' (premier temps !)' : ''), 'info');
+        renderPractice();
+      }, (when - ac.currentTime) * 1000));
+    }
+    uiTimers.push(setTimeout(() => {
+      setFeedback('▶ Lecture ! (' + startM + '→' + endM + ', ♩ = ' + state.bpm + ')' +
+        (onlyVoice ? ' — ' + T.VOICE_LABELS[state.voice] + ' en avant' : ''), 'info');
+    }, (base - ac.currentTime) * 1000));
+
     state.playback = { stop() { uiTimers.forEach(clearTimeout); A.killOutput(output); } };
     state.locked = true;
-    setFeedback('Lecture en cours… (' + startM + '→' + endM + ', ♩ = ' + state.bpm + ')', 'info');
+    setFeedback('▶ Départ dans ' + COUNT_IN + ' temps… (♩ = ' + state.bpm + ')', 'info');
   }
 
   /* ---------- Entrées joueur ---------- */
