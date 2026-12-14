@@ -367,9 +367,24 @@
     }
   }
 
-  /* ---------- Bibliothèque Dkod-part ---------- */
+  /* ---------- Bibliothèque (catalogue local, repli API GitHub) ---------- */
 
   async function loadLibrary() {
+    try {
+      const res = await fetch('library/manifest.json', { cache: 'no-store' });
+      if (!res.ok) { throw new Error('HTTP ' + res.status); }
+      const list = await res.json();
+      if (!Array.isArray(list) || !list.length) { throw new Error('catalogue vide'); }
+      el.lib.innerHTML = '<option value="">— Choisir une partition —</option>' +
+        list.map((f) => '<option value="library/' + encodeURIComponent(f.file) + '">' +
+          f.title + '</option>').join('');
+      setFeedback('Bibliothèque locale : ' + list.length + ' partition(s).', 'info');
+      return;
+    } catch (e) { /* pas de catalogue local : repli GitHub */ }
+    await loadLibraryGithub();
+  }
+
+  async function loadLibraryGithub() {
     const cfg = libraryConfig();
     const token = ghToken();
     el.lib.innerHTML = '<option value="">Chargement…</option>';
