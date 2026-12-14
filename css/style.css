@@ -353,6 +353,8 @@ button.active { background: var(--accent); border-color: var(--accent); color: #
   padding: 16px;
 }
 
+.modal.hidden { display: none; }
+
 .modal-box {
   background: #fff;
   border-radius: 12px;
