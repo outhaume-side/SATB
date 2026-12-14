@@ -206,7 +206,8 @@
     renderPractice();
     updateTitle();
     updateStats();
-    setFeedback('« ' + title + ' » chargée — ' + measures + ' mesures, ' + T.KEY_LABELS[key] +
+    setFeedback('« ' + title + ' » chargée — ' + measures + ' mesures' +
+      (data.repeats ? ' (reprises incluses)' : '') + ', ' + T.KEY_LABELS[key] +
       '. Jouez la voix ' + T.VOICE_LABELS[state.voice] + ' (bleu) note par note, ou ▶ Écouter.', 'info');
   }
 
@@ -477,7 +478,7 @@
         if (seq[i] !== null) {
           const when = base + t * beat;
           A.playTone(seq[i], when, Math.max(0.2, durBeats * beat * 0.95),
-            v === state.voice ? 0.16 : 0.09, output);
+            v === state.voice ? 0.24 : 0.06, output);
           if (v === state.voice) {
             uiTimers.push(setTimeout(() => { renderPractice(i); updateStats(); }, (when - ac.currentTime) * 1000));
           }

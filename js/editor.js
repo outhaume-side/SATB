@@ -244,6 +244,52 @@
     return null;
   }
 
+  /* Ordre de jeu des mesures avec reprises : répète [début → fin de reprise]
+     et saute les finales (1., 2., …) déjà jouées. Renvoie null si pas de reprise. */
+  function expandOrder(flags) {
+    if (!flags || !flags.length) { return null; }
+    if (!flags.some((f) => f.repeatStart || f.repeatEnd)) { return null; }
+    const N = flags.length;
+    const order = [];
+    const stack = [0];
+    const passes = {};
+    let curPass = 1;
+    let guard = 0;
+    let i = 0;
+    while (i < N && guard++ < 5000) {
+      const f = flags[i];
+      if (f.endingStart && f.endingStart.length && curPass > 1 &&
+          f.endingStart.indexOf(curPass) === -1) {
+        let k = i + 1;
+        let found = -1;
+        while (k < N) {
+          const fk = flags[k];
+          if (fk.endingStart && fk.endingStart.length) {
+            if (fk.endingStart.indexOf(curPass) !== -1) { found = k; }
+            break;
+          }
+          k += 1;
+        }
+        if (found >= 0) { i = found; continue; }
+      }
+      order.push(i);
+      if (f.repeatStart && stack[stack.length - 1] !== i) { stack.push(i); }
+      if (f.repeatEnd) {
+        passes[i] = (passes[i] || 0) + 1;
+        const times = f.times || 2;
+        if (passes[i] < times) {
+          curPass = passes[i] + 1;
+          i = stack.length ? stack[stack.length - 1] : 0;
+          continue;
+        }
+        curPass = 1;
+        if (stack.length > 1 && stack[stack.length - 1] <= i) { stack.pop(); }
+      }
+      i += 1;
+    }
+    return order;
+  }
+
   function parseMusicXml(text) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) { throw new Error('XML invalide'); }
@@ -258,11 +304,38 @@
 
     /* Un flux par (partie, voix) : notes ET silences, temps propre, accords ignorés. */
     const streams = new Map();
+    const slicesByStream = new Map(); /* flux → [ [début, fin] par mesure ] */
+    const measureFlags = [];          /* barres de reprise / finales, partie 1 */
+    const mStart = new Map();
     let fifths = null;
 
     parts.forEach((part, partIdx) => {
       let divisions = 1;
       Array.from(part.children).forEach((measure) => {
+        if (partIdx === 0) {
+          const flag = { repeatStart: false, repeatEnd: false, times: 2, endingStart: null, endingStop: false };
+          measure.querySelectorAll('barline').forEach((bl) => {
+            const rep = bl.querySelector('repeat');
+            if (rep) {
+              if (rep.getAttribute('direction') === 'forward') { flag.repeatStart = true; }
+              if (rep.getAttribute('direction') === 'backward') {
+                flag.repeatEnd = true;
+                flag.times = Math.max(2, parseInt(rep.getAttribute('times'), 10) || 2);
+              }
+            }
+            const ending = bl.querySelector('ending');
+            if (ending) {
+              if (ending.getAttribute('type') === 'start') {
+                flag.endingStart = (ending.getAttribute('number') || '')
+                  .split(/[,\s]+/).map((x) => parseInt(x, 10)).filter((x) => !isNaN(x));
+              } else {
+                flag.endingStop = true;
+              }
+            }
+          });
+          measureFlags.push(flag);
+        }
+        streams.forEach((notes, id) => { mStart.set(id, notes.length); });
         Array.from(measure.children).forEach((node) => {
           if (node.tagName === 'attributes') {
             const d = node.querySelector('divisions');
@@ -279,7 +352,11 @@
           const durBeats = durEl ? Math.max(0.25, Math.round((parseInt(durEl.textContent, 10) / divisions) * 8) / 8) : 1;
           const voice = node.querySelector('voice') ? node.querySelector('voice').textContent : '1';
           const id = partIdx + ':' + voice;
-          if (!streams.has(id)) { streams.set(id, []); }
+          if (!streams.has(id)) {
+            streams.set(id, []);
+            slicesByStream.set(streams.get(id), []);
+            mStart.set(id, 0);
+          }
           const stream = streams.get(id);
 
           /* Liaison : une note « tie stop » prolonge la note précédente de même hauteur. */
@@ -316,6 +393,9 @@
           const alt = alterNode && alter !== keyAlter ? alter : null;
           stream.push({ sp, alt, dur: durBeats });
         });
+        streams.forEach((notes, id) => {
+          slicesByStream.get(notes).push([mStart.get(id), notes.length]);
+        });
       });
     });
 
@@ -351,13 +431,29 @@
       throw new Error('aucune note de hauteur trouvée');
     }
 
+    const order = expandOrder(measureFlags);
     const lines = {};
     const durs = {};
     T.VOICES.forEach((v) => {
-      lines[v] = assigned[v].map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
-      durs[v] = assigned[v].map((n) => n.dur);
+      let seq = assigned[v];
+      if (order) {
+        const slices = slicesByStream.get(seq) || [];
+        const meas = [];
+        for (let m = 0; m < measureFlags.length; m++) {
+          const s = slices[m];
+          meas.push(seq.slice(s ? s[0] : seq.length, s ? s[1] : seq.length));
+        }
+        seq = order.reduce((acc, m) => acc.concat(meas[m] || []), []);
+      }
+      lines[v] = seq.map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
+      durs[v] = seq.map((n) => n.dur);
     });
-    return { key: fifths !== null ? KEY_FROM_FIFTHS[fifths] : 'C', lines, durs };
+    return {
+      key: fifths !== null ? KEY_FROM_FIFTHS[fifths] : 'C',
+      lines,
+      durs,
+      repeats: !!order && order.length > measureFlags.length,
+    };
   }
 
   /* Charge des données de partition (parseMusicXml ou exportScore) dans l'éditeur. */
