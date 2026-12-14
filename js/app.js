@@ -129,7 +129,9 @@
       if (state.custom) {
         const c = state.custom;
         const midiLines = {};
-        T.VOICES.forEach((v) => { midiLines[v] = c.lines[v].map((p) => T.pitchMidi(p, c.key)); });
+        T.VOICES.forEach((v) => {
+          midiLines[v] = c.lines[v].map((p) => (p.rest ? null : T.pitchMidi(p, c.key)));
+        });
         state.ex = {
           type: 'score',
           key: c.key,
@@ -213,9 +215,12 @@
       let t = 0;
       m[v].forEach((midi, i) => {
         const durBeats = (durs && durs[v] && durs[v][i]) || 1;
-        const when = base + t * beat;
-        A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95), v === state.ex.voice ? 0.16 : 0.09);
-        if (v === state.ex.voice && !onlyVoice) {
+        if (midi !== null) {
+          const when = base + t * beat;
+          A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95), v === state.ex.voice ? 0.16 : 0.09);
+        }
+        if (v === state.ex.voice && !onlyVoice && midi !== null) {
+          const when = base + t * beat;
           uiTimers.push(setTimeout(() => renderScoreCurrent(i), (when - ac.currentTime) * 1000));
         }
         t += durBeats;
@@ -223,11 +228,14 @@
       maxBeats = Math.max(maxBeats, t);
     });
     if (onlyVoice) {
-      for (let i = 0; i < m[state.ex.voice].length; i++) {
-        let t = 0;
-        for (let j = 0; j < i; j++) { t += (durs && durs[state.ex.voice] && durs[state.ex.voice][j]) || 1; }
-        uiTimers.push(setTimeout(() => renderScoreCurrent(i), (base - ac.currentTime + t * beat) * 1000));
-      }
+      let t = 0;
+      m[state.ex.voice].forEach((midi, i) => {
+        const durBeats = (durs && durs[state.ex.voice] && durs[state.ex.voice][i]) || 1;
+        if (midi !== null) {
+          uiTimers.push(setTimeout(() => renderScoreCurrent(i), (base - ac.currentTime + t * beat) * 1000));
+        }
+        t += durBeats;
+      });
     }
     uiTimers.push(setTimeout(() => {
       state.playback = null;
@@ -278,7 +286,21 @@
     }
 
     const isScore = state.mode === 'score';
-    const targetMidi = isScore ? state.ex.midiLines[state.ex.voice][state.idx] : state.ex.midis[state.idx];
+    const seq = isScore ? state.ex.midiLines[state.ex.voice] : state.ex.midis;
+    /* Les silences ne se jouent pas : on avance automatiquement jusqu'à la prochaine note. */
+    while (isScore && seq[state.idx] === null && state.idx < seq.length) {
+      state.idx += 1;
+      if (isScore) { renderScoreCurrent(); }
+    }
+    if (isScore && state.idx >= seq.length) {
+      registerAttempt(isScore ? 'score' : 'ear', true);
+      state.session.done += 1;
+      setFeedback('🎉 Exercice réussi ! "⏭ Nouvel exercice" pour continuer.', 'good');
+      state.locked = true;
+      updateStats();
+      return;
+    }
+    const targetMidi = isScore ? seq[state.idx] : state.ex.midis[state.idx];
     if (midi === targetMidi) {
       successFeedback(K.noteName(midi));
       state.idx += 1;

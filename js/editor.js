@@ -55,6 +55,8 @@
       practice: document.getElementById('ed-practice'),
       filePdf: document.getElementById('ed-file-pdf'),
       fileXml: document.getElementById('ed-file-xml'),
+      url: document.getElementById('ed-url'),
+      urlLoad: document.getElementById('ed-url-load'),
       pagePrev: document.getElementById('ed-page-prev'),
       pageNext: document.getElementById('ed-page-next'),
       pageLabel: document.getElementById('ed-page-label'),
@@ -102,6 +104,8 @@
     els.practice.addEventListener('click', startPractice);
     els.filePdf.addEventListener('change', onFilePdf);
     els.fileXml.addEventListener('change', onFileXml);
+    els.urlLoad.addEventListener('click', onUrlLoad);
+    els.url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { onUrlLoad(); } });
     els.pagePrev.addEventListener('click', () => gotoPage(state.page - 1));
     els.pageNext.addEventListener('click', () => gotoPage(state.page + 1));
 
@@ -229,7 +233,7 @@
     const lines = {};
     const durs = {};
     T.VOICES.forEach((v) => {
-      lines[v] = state.lines[v].map((n) => ({ sp: n.sp, alt: n.alt }));
+      lines[v] = state.lines[v].map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
       durs[v] = state.durs[v].slice();
     });
     return { key: state.key, lines, durs };
@@ -320,7 +324,19 @@
     }
   }
 
-  const KEY_FROM_FIFTHS = { 0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', '-1': 'F', '-2': 'Bb', '-3': 'Eb', '-4': 'Ab' };
+  const KEY_FROM_FIFTHS = {
+    0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'B', 6: 'F#', 7: 'C#',
+    '-1': 'F', '-2': 'Bb', '-3': 'Eb', '-4': 'Ab', '-5': 'Db', '-6': 'Gb', '-7': 'Cb',
+  };
+
+  function matchVoiceByPartName(name) {
+    const n = (name || '').toLowerCase();
+    if (/sop|supran/.test(n)) { return 'S'; }
+    if (/alt|contral/.test(n)) { return 'A'; }
+    if (/ten/.test(n)) { return 'T'; }
+    if (/bas|bass/.test(n)) { return 'B'; }
+    return null;
+  }
 
   function importMusicXml(text) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -328,9 +344,15 @@
     const parts = Array.from(doc.querySelectorAll('part'));
     if (!parts.length) { throw new Error('aucune partie trouvée'); }
 
-    /* Flux par (partie, voix) : temps propre de chaque voix, accords sans avance. */
+    /* Noms des parties depuis le part-list (id → nom). */
+    const partNames = {};
+    doc.querySelectorAll('score-part').forEach((sp) => {
+      partNames[sp.getAttribute('id')] = (sp.querySelector('part-name') || {}).textContent || '';
+    });
+
+    /* Un flux par (partie, voix) : notes ET silences, temps propre, accords ignorés. */
     const streams = new Map();
-    let fifths = 0;
+    let fifths = null;
 
     parts.forEach((part, partIdx) => {
       let divisions = 1;
@@ -340,7 +362,7 @@
             const d = node.querySelector('divisions');
             if (d) { divisions = parseInt(d.textContent, 10) || divisions; }
             const f = node.querySelector('key > fifths');
-            if (f !== null && streams.size === 0) { fifths = parseInt(f.textContent, 10) || 0; }
+            if (f !== null && fifths === null) { fifths = parseInt(f.textContent, 10) || 0; }
             return;
           }
           if (node.tagName !== 'note') { return; }
@@ -348,27 +370,50 @@
           const isRest = !!node.querySelector('rest');
           const isChord = !!node.querySelector('chord');
           const durEl = node.querySelector('duration');
-          const durBeats = durEl ? Math.max(0.25, Math.round((parseInt(durEl.textContent, 10) / divisions) * 4) / 4) : 1;
+          const durBeats = durEl ? Math.max(0.25, Math.round((parseInt(durEl.textContent, 10) / divisions) * 8) / 8) : 1;
           const voice = node.querySelector('voice') ? node.querySelector('voice').textContent : '1';
           const id = partIdx + ':' + voice;
           if (!streams.has(id)) { streams.set(id, []); }
-          if (isRest || isChord) { return; }
+          const stream = streams.get(id);
+
+          /* Liaison : une note « tie stop » prolonge la note précédente de même hauteur. */
+          const tieStop = node.querySelector('tie[type="stop"], tied[type="stop"]');
+          if (tieStop && !isRest && !isChord && stream.length) {
+            const last = stream[stream.length - 1];
+            const pitch = node.querySelector('pitch');
+            if (pitch && !last.rest) {
+              const step = ((pitch.querySelector('step') || {}).textContent || '').toUpperCase();
+              const octave = parseInt((pitch.querySelector('octave') || {}).textContent || '4', 10);
+              if (last.sp === octave * 7 + T.STEPS.indexOf(step)) {
+                last.dur = Math.round((last.dur + durBeats) * 8) / 8;
+                return;
+              }
+            }
+          }
+
+          if (isChord) { return; }
+          if (isRest) {
+            stream.push({ rest: true, dur: durBeats });
+            return;
+          }
           const pitch = node.querySelector('pitch');
           if (!pitch) { return; }
-          const step = (pitch.querySelector('step') || {}).textContent;
+          const step = ((pitch.querySelector('step') || {}).textContent || '').toUpperCase();
           const octave = parseInt((pitch.querySelector('octave') || {}).textContent || '4', 10);
           const alterNode = pitch.querySelector('alter');
           const alter = alterNode ? parseFloat(alterNode.textContent) : 0;
-          const stepIdx = T.STEPS.indexOf(step.toUpperCase());
+          const stepIdx = T.STEPS.indexOf(step);
           if (stepIdx < 0) { return; }
           const sp = octave * 7 + stepIdx;
-          const keyAlter = T.KEYS[state.key] ? (T.KEYS[state.key][step.toUpperCase()] || 0) : 0;
+          const keyName = fifths !== null ? KEY_FROM_FIFTHS[fifths] : state.key;
+          const keyAlter = T.KEYS[keyName] ? (T.KEYS[keyName][step] || 0) : 0;
           const alt = alterNode && alter !== keyAlter ? alter : null;
-          streams.get(id).push({ sp, alt, dur: durBeats });
+          stream.push({ sp, alt, dur: durBeats });
         });
       });
     });
 
+    /* Groupement des flux par partie. */
     const byPart = new Map();
     streams.forEach((notes, id) => {
       const partIdx = parseInt(id.split(':')[0], 10);
@@ -377,19 +422,24 @@
     });
     byPart.forEach((list) => list.sort((a, b) => avgPitch(b) - avgPitch(a)));
 
-    let assigned;
-    const partList = Array.from(byPart.keys()).sort((a, b) => a - b);
-    if (partList.length >= 2) {
-      assigned = {
-        S: byPart.get(partList[0])[0] || [],
-        A: byPart.get(partList[0])[1] || [],
-        T: byPart.get(partList[1])[0] || [],
-        B: byPart.get(partList[1])[1] || [],
-      };
-    } else {
-      const all = byPart.get(partList[0]) || [];
-      assigned = { S: all[0] || [], A: all[1] || [], T: all[2] || [], B: all[3] || [] };
-    }
+    /* S → A → T → B : d'abord par nom de partie, sinon par ordre/hauteur. */
+    const assigned = { S: [], A: [], T: [], B: [] };
+    const usedParts = new Set();
+    parts.forEach((part, idx) => {
+      const v = matchVoiceByPartName(partNames[part.getAttribute('id')]);
+      if (v && !assigned[v].length) {
+        assigned[v] = byPart.get(idx) ? byPart.get(idx)[0] : [];
+        usedParts.add(idx);
+      }
+    });
+    const remaining = Array.from(byPart.keys()).filter((i) => !usedParts.has(i)).sort((a, b) => a - b);
+    remaining.forEach((idx) => {
+      const list = byPart.get(idx);
+      ['S', 'A', 'T', 'B'].some((v) => {
+        if (!assigned[v].length) { assigned[v] = list[0] || []; return true; }
+        return false;
+      });
+    });
 
     if (!T.VOICES.some((v) => assigned[v].length)) {
       throw new Error('aucune note de hauteur trouvée');
@@ -397,16 +447,30 @@
 
     clearAll();
     T.VOICES.forEach((v) => {
-      state.lines[v] = assigned[v].map((n) => ({ sp: n.sp, alt: n.alt }));
+      state.lines[v] = assigned[v].map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
       state.durs[v] = assigned[v].map((n) => n.dur);
     });
-    const keyFromFifths = KEY_FROM_FIFTHS[fifths];
+    const keyFromFifths = fifths !== null ? KEY_FROM_FIFTHS[fifths] : null;
     if (keyFromFifths) {
       state.key = keyFromFifths;
       els.key.value = keyFromFifths;
     }
     els.panel.classList.remove('hidden');
     render();
+  }
+
+  async function onUrlLoad() {
+    const url = els.url.value.trim();
+    if (!url) { return; }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) { throw new Error('HTTP ' + res.status); }
+      const text = await res.text();
+      importMusicXml(text);
+    } catch (err) {
+      alert('Chargement impossible : ' + err.message +
+        '\n( utilisez l’URL brute : https://raw.githubusercontent.com/… )');
+    }
   }
 
   function avgPitch(notes) {

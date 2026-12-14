@@ -14,11 +14,17 @@
   }
 
   function makeNote(Flow, p, key, clef, duration, style) {
+    const base = duration || 'q';
+    if (p && p.rest) {
+      const rest = new Flow.StaveNote({ keys: ['b/4'], duration: base + 'r' });
+      if (style) { rest.setStyle(style); }
+      return rest;
+    }
     const sp = typeof p === 'number' ? p : p.sp;
     const acc = T.pitchAccidental(p, key);
     const note = new Flow.StaveNote({
       keys: [T.spToVexKey(sp, key)],
-      duration: duration || 'q',
+      duration: base,
       clef,
       autoStem: false,
     });
@@ -109,7 +115,7 @@
     const Flow = assertVex();
     opts = opts || {};
 
-    const DUR_VEX = { 4: 'w', 3: 'h', 2: 'h', 1: 'q', 0.5: '8', 0.25: '16' };
+    const DUR_VEX = { 4: 'w', 3: 'hd', 2: 'h', 1.5: 'qd', 1: 'q', 0.75: '8d', 0.5: '8', 0.25: '16' };
 
     function chunkByMeasure(arr, durs) {
       const measures = [[]];
@@ -176,8 +182,8 @@
             if (isCurrentVoice && opts.currentIndex === i) {
               style = STYLES.current;
             }
-            const n = makeNote(Flow, it.p, key, clef, DUR_VEX[it.dur] || 'q', style);
-            n.setStemDirection(stemDir);
+            const n = makeNote(Flow, it.p, key, clef, DUR_VEX[it.dur] || (it.dur >= 4 ? 'w' : 'q'), style);
+            if (!it.p.rest) { n.setStemDirection(stemDir); }
             return n;
           });
           const voiceObj = new Flow.Voice({ numBeats: 4, beatValue: 4 })

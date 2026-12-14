@@ -10,14 +10,24 @@
     G:  { F: 1 },
     D:  { F: 1, C: 1 },
     A:  { F: 1, C: 1, G: 1 },
+    E:  { F: 1, C: 1, G: 1, D: 1 },
+    B:  { F: 1, C: 1, G: 1, D: 1, A: 1 },
+    'F#': { F: 1, C: 1, G: 1, D: 1, A: 1, E: 1 },
+    'C#': { F: 1, C: 1, G: 1, D: 1, A: 1, E: 2, B: 2 },
     F:  { B: -1 },
     Bb: { B: -1, E: -1 },
     Eb: { B: -1, E: -1, A: -1 },
+    Ab: { B: -1, E: -1, A: -1, D: -1 },
+    Db: { B: -1, E: -1, A: -1, D: -1, G: -1 },
+    Gb: { B: -1, E: -1, A: -1, D: -1, G: -1, C: -1 },
+    Cb: { B: -1, E: -1, A: -1, D: -1, G: -1, C: -1, F: -1 },
   };
 
   const KEY_LABELS = {
     C: 'Do majeur', G: 'Sol majeur', D: 'Ré majeur', A: 'La majeur',
-    F: 'Fa majeur', Bb: 'Si♭ majeur', Eb: 'Mi♭ majeur',
+    E: 'Mi majeur', B: 'Si majeur', 'F#': 'Fa♯ majeur', 'C#': 'Do♯ majeur',
+    F: 'Fa majeur', Bb: 'Si♭ majeur', Eb: 'Mi♭ majeur', Ab: 'La♭ majeur',
+    Db: 'Ré♭ majeur', Gb: 'Sol♭ majeur', Cb: 'Do♭ majeur',
   };
 
   /* Position diatonique continue : octave * 7 + indice de degré (0 = C). */
