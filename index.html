@@ -20,6 +20,7 @@
     <div class="lib-control">
       <select id="lib-select"><option value="">Chargement…</option></select>
       <button id="btn-lib-reload" title="Rafraîchir la bibliothèque">⟳</button>
+      <button id="btn-gh-login" title="Se connecter à GitHub pour lire les partitions d'un dépôt privé">🔐 Connexion</button>
     </div>
   </div>
   <div class="tool-group">
@@ -155,6 +156,41 @@
   <p>Flux : PDF → <a href="https://github.com/outhaume-side/Dkod-part">Dkod-part</a> (conversion MusicXML) → bibliothèque ci-dessus → lecture voix par voix.
   Le PDF original peut être affiché en référence ; « ✏️ Corriger » envoie la partition dans l'éditeur pour réparer les erreurs de reconnaissance.</p>
 </footer>
+
+<div id="gh-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gh-title">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong id="gh-title">🔐 Connexion GitHub</strong>
+      <button id="gh-close" title="Fermer" class="modal-close">✕</button>
+    </div>
+    <div id="gh-step-client" class="hidden">
+      <p>Pour lire les partitions d'un dépôt <strong>privé</strong> (Dkod-part), l'app doit être
+      déclarée auprès de GitHub — sans secret, en 3 minutes :</p>
+      <ol>
+        <li>Ouvrez <a href="https://github.com/settings/developers" target="_blank" rel="noopener">github.com/settings/developers</a>
+        puis « <em>New OAuth App</em> ».</li>
+        <li>Homepage et Callback URL :
+        <code>https://outhaume-side.github.io/SATB/</code> (nom libre).</li>
+        <li>Copiez le <strong>Client ID</strong> affiché (aucun secret nécessaire) et collez-le ici :</li>
+      </ol>
+      <input type="text" id="gh-client-id" placeholder="Client ID (Iv1.… ou Ov23li…)" autocomplete="off" spellcheck="false">
+      <button id="gh-start" class="primary">Continuer</button>
+    </div>
+    <div id="gh-step-code" class="hidden">
+      <p>1. Ouvrez <a href="https://github.com/login/device" target="_blank" rel="noopener">github.com/login/device</a></p>
+      <p>2. Entrez ce code :</p>
+      <div id="gh-user-code" class="gh-code">····-····</div>
+      <button id="gh-copy-code">📋 Copier le code</button>
+      <p id="gh-poll-status">En attente de la connexion…</p>
+    </div>
+    <div id="gh-step-done" class="hidden">
+      <p>✔ Connecté : <strong id="gh-login">—</strong>.</p>
+      <p class="modal-hint">Les partitions privées sont accessibles. Le jeton reste uniquement sur cet appareil.</p>
+      <button id="gh-logout">Se déconnecter</button>
+    </div>
+    <p id="gh-error" class="gh-error hidden"></p>
+  </div>
+</div>
 
 <div id="vex-error" class="vex-error hidden">
   Impossible de charger la bibliothèque de rendu VexFlow (CDN). Vérifie ta connexion internet puis recharge la page.

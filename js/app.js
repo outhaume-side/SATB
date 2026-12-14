@@ -13,6 +13,7 @@
   const LIBRARY_DEFAULT = { repo: 'outhaume-side/Dkod-part', ref: 'main', path: 'output' };
   const WINDOW_MEASURES = window.matchMedia && window.matchMedia('(max-width: 720px)').matches ? 4 : 8;
   const PDFJS_VERSION = '3.11.174';
+  const GH_CLIENT_ID = ''; /* Client ID OAuth App (optionnel : remplaçable via la fenêtre 🔐) */
 
   function libraryConfig() {
     const q = new URLSearchParams(location.search);
@@ -75,6 +76,11 @@
     kb: $('keyboard'), kbLabel: $('kb-octave-label'), kbDown: $('kb-oct-down'), kbUp: $('kb-oct-up'),
     statProgress: $('stat-progress'), statStreak: $('stat-streak'),
     statBest: $('stat-best'), statSession: $('stat-session'),
+    ghBtn: $('btn-gh-login'), ghModal: $('gh-modal'), ghClose: $('gh-close'),
+    ghStepClient: $('gh-step-client'), ghStepCode: $('gh-step-code'), ghStepDone: $('gh-step-done'),
+    ghClientId: $('gh-client-id'), ghStart: $('gh-start'),
+    ghUserCode: $('gh-user-code'), ghCopyCode: $('gh-copy-code'), ghPollStatus: $('gh-poll-status'),
+    ghLogin: $('gh-login'), ghLogout: $('gh-logout'), ghError: $('gh-error'),
   };
 
   function setFeedback(text, kind) {
@@ -213,7 +219,13 @@
   async function loadScoreFromUrl(url, title) {
     setFeedback('Chargement de « ' + title + ' »…', 'info');
     try {
-      const res = await fetch(url);
+      const headers = {};
+      if (url.indexOf('api.github.com') !== -1) {
+        headers.Accept = 'application/vnd.github.raw';
+        const token = ghToken();
+        if (token) { headers.Authorization = 'Bearer ' + token; }
+      }
+      const res = await fetch(url, { headers });
       if (!res.ok) { throw new Error('HTTP ' + res.status); }
       loadScoreData(E.parseMusicXml(await res.text()), title);
     } catch (e) {
@@ -221,21 +233,172 @@
     }
   }
 
+  /* ---------- Connexion GitHub (device flow OAuth) ---------- */
+
+  function storageGet(k) {
+    try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
+  }
+  function ghToken() { return storageGet('satb-gh-token'); }
+  function ghSetToken(t) {
+    try {
+      if (t) { localStorage.setItem('satb-gh-token', t); }
+      else { localStorage.removeItem('satb-gh-token'); }
+    } catch (e) { /* ignore */ }
+    updateGhButton();
+  }
+  function ghClientId() {
+    return (storageGet('satb-gh-client-id') || GH_CLIENT_ID).trim();
+  }
+
+  function updateGhButton() {
+    el.ghBtn.textContent = ghToken() ? '🔐 Connecté' : '🔐 Connexion';
+  }
+
+  let ghPoll = null;
+
+  function ghShow(step) {
+    el.ghStepClient.classList.toggle('hidden', step !== 'client');
+    el.ghStepCode.classList.toggle('hidden', step !== 'code');
+    el.ghStepDone.classList.toggle('hidden', step !== 'done');
+  }
+  function ghShowError(text) {
+    el.ghError.textContent = text;
+    el.ghError.classList.toggle('hidden', !text);
+  }
+
+  function openGhModal() {
+    el.ghModal.classList.remove('hidden');
+    ghShowError('');
+    el.ghClientId.value = ghClientId();
+    if (ghToken()) {
+      ghShow('done');
+      showGhLogin();
+    } else if (ghClientId()) {
+      ghShow('code');
+      startDeviceFlow();
+    } else {
+      ghShow('client');
+    }
+  }
+
+  function closeGhModal() {
+    el.ghModal.classList.add('hidden');
+    if (ghPoll) { ghPoll.cancelled = true; ghPoll = null; }
+  }
+
+  async function showGhLogin() {
+    const token = ghToken();
+    if (!token) { return; }
+    try {
+      const res = await fetch('https://api.github.com/user', {
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
+      });
+      if (res.ok) {
+        const u = await res.json();
+        el.ghLogin.textContent = u.login || 'compte GitHub';
+      } else if (res.status === 401) {
+        ghSetToken('');
+        ghShow('client');
+        ghShowError('Jeton expiré — reconnectez-vous.');
+      }
+    } catch (e) { /* hors ligne : on garde l'état connecté */ }
+  }
+
+  async function startDeviceFlow() {
+    const clientId = ghClientId();
+    if (!clientId) { ghShow('client'); return; }
+    ghShowError('');
+    el.ghUserCode.textContent = '····-····';
+    el.ghPollStatus.textContent = 'Contact de GitHub…';
+    ghPoll = { cancelled: false };
+    const poll = ghPoll;
+    try {
+      const res = await fetch('https://github.com/login/device/code', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: new URLSearchParams({ client_id: clientId, scope: 'repo' }),
+      });
+      const data = await res.json();
+      if (!data.device_code) {
+        throw new Error(data.error_description || data.error ||
+          'GitHub a refusé la demande — vérifiez le Client ID.');
+      }
+      el.ghUserCode.textContent = data.user_code;
+      let interval = (data.interval || 5) * 1000;
+      const deadline = Date.now() + (data.expires_in || 900) * 1000;
+      while (!poll.cancelled && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, interval));
+        if (poll.cancelled) { return; }
+        const pr = await fetch('https://github.com/login/oauth/access_token', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new URLSearchParams({
+            client_id: clientId,
+            device_code: data.device_code,
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          }),
+        });
+        const pd = await pr.json();
+        if (pd.access_token) {
+          ghPoll = null;
+          ghSetToken(pd.access_token);
+          ghShow('done');
+          await showGhLogin();
+          loadLibrary();
+          return;
+        }
+        if (pd.error === 'authorization_pending') {
+          el.ghPollStatus.textContent = 'En attente de la connexion…';
+          continue;
+        }
+        if (pd.error === 'slow_down') { interval += 5000; continue; }
+        if (pd.error === 'expired_token' || pd.error === 'bad_device_code') {
+          throw new Error('Code expiré — réessayez.');
+        }
+        throw new Error(pd.error_description || pd.error || 'Échec de la connexion.');
+      }
+      if (!poll.cancelled) { throw new Error('Délai dépassé — réessayez.'); }
+    } catch (e) {
+      if (poll.cancelled) { return; }
+      ghShow('client');
+      ghShowError('✘ ' + e.message);
+    } finally {
+      if (ghPoll === poll) { ghPoll = null; }
+    }
+  }
+
   /* ---------- Bibliothèque Dkod-part ---------- */
 
   async function loadLibrary() {
     const cfg = libraryConfig();
+    const token = ghToken();
     el.lib.innerHTML = '<option value="">Chargement…</option>';
     try {
+      const headers = { Accept: 'application/vnd.github+json' };
+      if (token) { headers.Authorization = 'Bearer ' + token; }
       const res = await fetch('https://api.github.com/repos/' + cfg.repo +
-        '/contents/' + cfg.path + '?ref=' + cfg.ref);
-      if (!res.ok) { throw new Error('HTTP ' + res.status); }
+        '/contents/' + cfg.path + '?ref=' + cfg.ref, { headers });
+      if (res.status === 401) {
+        ghSetToken('');
+        throw new Error('jeton expiré — appuyez sur 🔐 Connexion');
+      }
+      if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error('dépôt privé ou introuvable — appuyez sur 🔐 Connexion');
+        }
+        if (res.status === 403) {
+          throw new Error('limite GitHub atteinte — réessayez plus tard ou connectez-vous (🔐)');
+        }
+        throw new Error('HTTP ' + res.status);
+      }
       const files = await res.json();
       const xmls = files.filter((f) => /\.(music)?xml$/i.test(f.name));
       if (!xmls.length) { throw new Error('aucun MusicXML dans ' + cfg.repo + '/' + cfg.path); }
       el.lib.innerHTML = '<option value="">— Choisir une partition —</option>' +
-        xmls.map((f) => '<option value="' + f.download_url + '">' +
+        xmls.map((f) => '<option value="' + f.url + '">' +
           f.name.replace(/\.(music)?xml$/i, '') + '</option>').join('');
+      setFeedback('Bibliothèque : ' + xmls.length + ' partition(s) chargée(s)' +
+        (token ? ' (accès privé).' : '.'), 'info');
     } catch (e) {
       el.lib.innerHTML = '<option value="">Bibliothèque indisponible — ' + e.message + '</option>';
     }
@@ -511,6 +674,29 @@
     loadScoreFromUrl(url, title);
   });
   el.libReload.addEventListener('click', loadLibrary);
+  el.ghBtn.addEventListener('click', openGhModal);
+  el.ghClose.addEventListener('click', closeGhModal);
+  el.ghModal.addEventListener('click', (e) => { if (e.target === el.ghModal) { closeGhModal(); } });
+  el.ghStart.addEventListener('click', () => {
+    const id = el.ghClientId.value.trim();
+    if (!id) { ghShowError('Collez le Client ID de votre OAuth App.'); return; }
+    try { localStorage.setItem('satb-gh-client-id', id); } catch (e) { /* ignore */ }
+    ghShow('code');
+    startDeviceFlow();
+  });
+  el.ghCopyCode.addEventListener('click', () => {
+    const code = el.ghUserCode.textContent.trim();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(
+        () => { el.ghPollStatus.textContent = 'Code copié ✔'; },
+        () => { /* sélection manuelle possible */ });
+    }
+  });
+  el.ghLogout.addEventListener('click', () => {
+    ghSetToken('');
+    ghShow('client');
+    loadLibrary();
+  });
   el.voice.addEventListener('change', () => {
     if (!state.score) { return; }
     const m = Math.min(state.score.measures, Math.floor(beatOf(state.voice, state.idx) / 4) + 1);
@@ -599,6 +785,7 @@
     loadScoreData(scoreData, 'Partition corrigée');
   });
 
+  updateGhButton();
   loadLibrary();
   updateStats();
 })();
