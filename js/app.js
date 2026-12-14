@@ -11,7 +11,7 @@
   const E = window.SatbEditor;
 
   const LIBRARY_DEFAULT = { repo: 'outhaume-side/Dkod-part', ref: 'main', path: 'output' };
-  const WINDOW_MEASURES = 8;
+  const WINDOW_MEASURES = window.matchMedia && window.matchMedia('(max-width: 720px)').matches ? 4 : 8;
   const PDFJS_VERSION = '3.11.174';
 
   function libraryConfig() {
@@ -577,6 +577,7 @@
 
   K.setLabelEl(el.kbLabel);
   K.build(el.kb);
+  K.scrollToShow(60);
   K.setPressHandler((midi) => {
     playKeyPress(midi);
     if (E.pianoCaptureActive()) {

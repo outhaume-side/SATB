@@ -98,15 +98,19 @@
     }
   }
 
+  function scrollToShow(midi) {
+    const el = keyEls[midi];
+    if (el && el.offsetParent) {
+      el.offsetParent.scrollLeft = Math.max(0, el.offsetLeft - 20);
+    }
+  }
+
   function shiftOctave(delta) {
     const next = baseMidi + delta * 12;
     if (next < MIN_MIDI || next + 16 > MAX_MIDI) { return; }
     baseMidi = next;
     refreshComputerLabels();
-    const first = keyEls[baseMidi];
-    if (first && first.offsetParent) {
-      first.offsetParent.scrollLeft = Math.max(0, first.offsetLeft - 20);
-    }
+    scrollToShow(baseMidi);
   }
 
   function flash(midi, className) {
@@ -144,6 +148,7 @@
     flash,
     setPressed,
     shiftOctave,
+    scrollToShow,
     noteName,
     setLabelEl(el) { labelEl = el; },
   };
