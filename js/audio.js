@@ -3,6 +3,7 @@
   'use strict';
 
   let ctx = null;
+  let unlocked = false;
 
   function audioContext() {
     if (!ctx) {
@@ -12,6 +13,24 @@
     if (ctx.state === 'suspended') { ctx.resume(); }
     return ctx;
   }
+
+  /* Déverrouillage mobile (iOS/Android) : le contexte audio doit être créé,
+     repris et « réveillé » par un buffer silencieux à l'intérieur d'un geste
+     utilisateur (toucher). */
+  function unlock() {
+    const ac = audioContext();
+    if (unlocked && ac.state === 'running') { return; }
+    try {
+      const buf = ac.createBuffer(1, 1, 22050);
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.connect(ac.destination);
+      src.start(0);
+      unlocked = true;
+    } catch (e) { /* ignore */ }
+  }
+
+  function isRunning() { return !!ctx && ctx.state === 'running'; }
 
   function midiToFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
 
@@ -90,5 +109,5 @@
     midis.forEach((m) => playTone(m, t0, duration || 1.1, 0.1));
   }
 
-  window.SatbAudio = { playTone, playSequence, playChord, audioContext };
+  window.SatbAudio = { playTone, playSequence, playChord, audioContext, unlock, isRunning };
 })();

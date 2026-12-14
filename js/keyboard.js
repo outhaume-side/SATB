@@ -67,7 +67,12 @@
       e.preventDefault();
       press(midi);
     };
-    el.addEventListener('pointerdown', down);
+    if (window.PointerEvent) {
+      el.addEventListener('pointerdown', down);
+    } else {
+      el.addEventListener('touchstart', down, { passive: false });
+      el.addEventListener('mousedown', down);
+    }
   }
 
   function press(midi) {

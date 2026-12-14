@@ -366,10 +366,26 @@
 
   /* ---------- Démarrage ---------- */
 
+  let audioWarned = false;
+
+  function playKeyPress(midi) {
+    A.unlock();
+    A.playTone(midi, undefined, 0.7, 0.18);
+    if (!A.isRunning() && !audioWarned) {
+      audioWarned = true;
+      setFeedback('🔊 Son bloqué : touchez l’écran à nouveau. Sur iPhone, désactivez aussi le mode silencieux (interrupteur côté gauche).', 'info');
+    }
+  }
+
+  const unlockAudio = () => A.unlock();
+  document.addEventListener('pointerdown', unlockAudio);
+  document.addEventListener('keydown', unlockAudio);
+  document.addEventListener('touchstart', unlockAudio, { passive: true });
+
   K.setLabelEl(el.kbLabel);
   K.build(el.kb);
   K.setPressHandler((midi) => {
-    A.playTone(midi, undefined, 0.7, 0.18);
+    playKeyPress(midi);
     handleInput(midi);
   });
   window.SatbEditor.init();
