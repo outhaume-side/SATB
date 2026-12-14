@@ -16,6 +16,7 @@
     voicePref: 'random',
     keyPref: 'auto',
     custom: null,
+    othersAudible: true,
     ex: null,
     idx: 0,
     firstTry: true,
@@ -60,7 +61,7 @@
   const el = {
     mode: $('mode'), level: $('level'), voice: $('voice'), keySel: $('key-sel'),
     voiceGroup: $('voice-group'), btnReveal: $('btn-reveal'),
-    playAll: $('btn-play-all'), playVoice: $('btn-play-voice'), newEx: $('btn-new'),
+    playAll: $('btn-play'), others: $('btn-others'), newEx: $('btn-new'),
     feedback: $('feedback'), score: $('score'), title: $('exercise-title'),
     kb: $('keyboard'), kbLabel: $('kb-octave-label'),
     kbDown: $('kb-oct-down'), kbUp: $('kb-oct-up'),
@@ -147,7 +148,7 @@
       el.title.textContent = (state.custom ? 'Partition importée — voix à jouer : ' : 'Partition SATB — voix à jouer : ') +
         T.VOICE_LABELS[state.ex.voice] +
         ' — ' + T.KEY_LABELS[state.ex.key] + ' — ' + state.ex.midiLines[state.ex.voice].length + ' notes';
-      setFeedback('Joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu), note par note. "🎵 La voix" pour l’écouter d’abord.', 'info');
+      setFeedback('Joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu), note par note. "▶ Écouter" pour l’entendre d’abord (basculez "Autres voix" pour entendre la seule voix).', 'info');
     } else {
       state.ex = E.newEar(state.level, state.keyPref, state.voicePref);
       el.score.innerHTML = '';
@@ -187,7 +188,8 @@
     const midis = state.ex.midis;
     const bpm = T.LEVELS[state.level].bpm;
     state.locked = true;
-    state.playback = A.playSequence(midis, bpm, (i) => {
+    const output = A.createOutput();
+    const handle = A.playSequence(midis, bpm, (i) => {
       if (forPractice) { renderMelodyPractice(i); }
       else { R.renderMelody(el.score, state.ex.sps, state.ex.key, state.ex.voice, { highlightIndex: i }); }
     }, () => {
@@ -195,13 +197,16 @@
       state.locked = false;
       if (forPractice) { renderMelodyPractice(); }
       else { setFeedback('À toi : rejoue la mélodie sur le clavier.', 'info'); }
-    });
+    }, output);
+    state.playback = { stop() { handle.stop(); A.killOutput(output); } };
     setFeedback('Lecture en cours…', 'info');
   }
 
-  function playScore(onlyVoice) {
+  function playScore() {
     if (!state.ex || state.ex.type !== 'score') { return; }
     cancelPlayback();
+    const onlyVoice = !state.othersAudible;
+    const output = A.createOutput();
     const m = state.ex.midiLines;
     const durs = state.ex.durs;
     const beat = 60 / T.LEVELS[state.level].bpm;
@@ -217,9 +222,10 @@
         const durBeats = (durs && durs[v] && durs[v][i]) || 1;
         if (midi !== null) {
           const when = base + t * beat;
-          A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95), v === state.ex.voice ? 0.16 : 0.09);
+          A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95),
+            v === state.ex.voice ? 0.16 : 0.09, output);
         }
-        if (v === state.ex.voice && !onlyVoice && midi !== null) {
+        if (v === state.ex.voice && midi !== null) {
           const when = base + t * beat;
           uiTimers.push(setTimeout(() => renderScoreCurrent(i), (when - ac.currentTime) * 1000));
         }
@@ -227,16 +233,6 @@
       });
       maxBeats = Math.max(maxBeats, t);
     });
-    if (onlyVoice) {
-      let t = 0;
-      m[state.ex.voice].forEach((midi, i) => {
-        const durBeats = (durs && durs[state.ex.voice] && durs[state.ex.voice][i]) || 1;
-        if (midi !== null) {
-          uiTimers.push(setTimeout(() => renderScoreCurrent(i), (base - ac.currentTime + t * beat) * 1000));
-        }
-        t += durBeats;
-      });
-    }
     uiTimers.push(setTimeout(() => {
       state.playback = null;
       state.locked = false;
@@ -244,7 +240,7 @@
       setFeedback('À toi : joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu).', 'info');
     }, (base - ac.currentTime + maxBeats * beat) * 1000));
 
-    state.playback = { stop() { uiTimers.forEach(clearTimeout); } };
+    state.playback = { stop() { uiTimers.forEach(clearTimeout); A.killOutput(output); } };
     state.locked = true;
     setFeedback('Lecture en cours…', 'info');
   }
@@ -366,14 +362,17 @@
   }
   window.SatbEditor.setStartHandler(startCustom);
   el.playAll.addEventListener('click', () => {
-    if (state.mode === 'score') { playScore(false); }
-    else if (state.mode === 'ear') { playSequenceHighlight(false); }
-    else { A.playTone(state.ex.midi, undefined, 1.2, 0.2); }
-  });
-  el.playVoice.addEventListener('click', () => {
-    if (state.mode === 'score') { playScore(true); }
+    if (state.mode === 'score') { playScore(); }
     else if (state.mode === 'ear') { playSequenceHighlight(true); }
     else { A.playTone(state.ex.midi, undefined, 1.2, 0.2); }
+  });
+  el.others.addEventListener('click', () => {
+    state.othersAudible = !state.othersAudible;
+    el.others.classList.toggle('active', state.othersAudible);
+    el.others.textContent = state.othersAudible ? '🔊 Autres voix' : '🔇 Autres voix';
+    setFeedback(state.othersAudible
+      ? 'Lecture avec les 4 voix — touchez « Autres voix » pour les taire.'
+      : 'Lecture de la voix choisie seule — touchez « Autres voix » pour les réentendre.', 'info');
   });
   el.btnReveal.addEventListener('click', () => {
     if (state.mode === 'ear' && state.ex) {

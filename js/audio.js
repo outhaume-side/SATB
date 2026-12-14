@@ -34,7 +34,7 @@
 
   function midiToFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
 
-  function playTone(midi, when, duration, gainValue) {
+  function playTone(midi, when, duration, gainValue, output) {
     const ac = audioContext();
     const t0 = when !== undefined ? when : ac.currentTime + 0.01;
     const dur = duration || 0.8;
@@ -45,7 +45,7 @@
     master.gain.linearRampToValueAtTime(gain, t0 + 0.03);
     master.gain.setValueAtTime(gain, t0 + Math.max(0.05, dur - 0.15));
     master.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    master.connect(ac.destination);
+    master.connect(output || ac.destination);
 
     const osc1 = ac.createOscillator();
     osc1.type = 'triangle';
@@ -74,8 +74,9 @@
   /*
    * Joue une séquence de notes MIDI. Retourne un objet { stop } ; chaque note
    * déclenche onNote(index) via setTimeout pour synchroniser l'interface.
+   * Les notes sont routées vers `output` si fourni (pour pouvoir les couper).
    */
-  function playSequence(midis, bpm, onNote, onEnd) {
+  function playSequence(midis, bpm, onNote, onEnd, output) {
     const beat = 60 / (bpm || 80);
     const ac = audioContext();
     const start = ac.currentTime + 0.06;
@@ -83,7 +84,8 @@
     let stopped = false;
 
     midis.forEach((midi, i) => {
-      playTone(midi, start + i * beat, beat * 0.95);
+      if (midi === null) { return; }
+      playTone(midi, start + i * beat, beat * 0.95, undefined, output);
       const timeout = setTimeout(() => {
         if (!stopped && onNote) { onNote(i); }
       }, (start - ac.currentTime + i * beat) * 1000);
@@ -103,11 +105,30 @@
     };
   }
 
-  function playChord(midis, duration) {
+  function playChord(midis, duration, output) {
     const ac = audioContext();
     const t0 = ac.currentTime + 0.02;
-    midis.forEach((m) => playTone(m, t0, duration || 1.1, 0.1));
+    midis.forEach((m) => playTone(m, t0, duration || 1.1, 0.1, output));
   }
 
-  window.SatbAudio = { playTone, playSequence, playChord, audioContext, unlock, isRunning };
+  /* Bus audio par session de lecture : killOutput coupe tout ce qui y est routé. */
+  function createOutput() {
+    const ac = audioContext();
+    const g = ac.createGain();
+    g.connect(ac.destination);
+    return g;
+  }
+
+  function killOutput(node) {
+    if (!node) { return; }
+    try {
+      const ac = node.context;
+      node.gain.cancelScheduledValues(ac.currentTime);
+      node.gain.setValueAtTime(Math.max(0.0001, node.gain.value), ac.currentTime);
+      node.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.06);
+      setTimeout(() => { try { node.disconnect(); } catch (e) { /* déjà déconnecté */ } }, 150);
+    } catch (e) { /* ignore */ }
+  }
+
+  window.SatbAudio = { playTone, playSequence, playChord, createOutput, killOutput, audioContext, unlock, isRunning };
 })();
