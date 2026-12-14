@@ -1,47 +1,49 @@
-# Trainer SATB 🎼
+# SATB Reader Pro 🎼
 
-Webapp d'apprentissage du décodage et de la lecture de partitions chorales **SATB** (Soprano, Alto, Ténor, Basse), avec clavier pianoforte interactif.
+Lecteur de **partitions chorales SATB réelles** (MusicXML), avec pratique voix par voix au clavier.
+Alimenté par la bibliothèque du dépôt [Dkod-part](https://github.com/outhaume-side/Dkod-part)
+(conversion PDF → MusicXML).
 
-## Fonctionnalités
+**En ligne : https://outhaume-side.github.io/SATB/**
 
-- **Import de votre propre partition**
-  - **MusicXML complet** (.xml/.musicxml) : 4 voix reconnues par nom de partie (Soprano/Alto/Tenor/Bass) ou par ordre/hauteur, silences rendus et joués (sautés à la pratique), notes pointées, liaisons fusionnées, armures jusqu'à 7 ♯/♭ (La♭, Ré♭, Sol♭, Mi, Si, Fa♯, Do♯, Do♭).
-  - **Chargement par URL GitHub** : collez l'URL *brute* (`https://raw.githubusercontent.com/...`) du MusicXML — pratique pour un flux PDF → MusicXML → dépôt Dkod-part → entraînement.
-  - Chargez le **PDF** (ou une image) de votre partition : il s'affiche en référence à côté de l'éditeur (PDF.js).
-  - **Saisissez les notes au clavier pianoforte** (bouton « 🎹 Saisir au clavier ») : les notes s'écrivent sur la portée, altérations comprises via les touches noires ; ou au clic sur les portées (zoom ×1 à ×3, mode gomme).
-  - Lancez ensuite **▶ Entraînement sur cette partition** : lecture voix par voix (les silences sont sautés automatiquement), playback de l'harmonie avec les durées réelles.
-- **Trois modes d'entraînement**
-  - *Décodage de notes* : une note s'affiche sur une portée (clé de sol ou de fa selon la voix) ; il faut la jouer sur le clavier. Séries de 10 questions.
-  - *Lecture de partition SATB* : une vraie partition à deux portées (S+A en clé de sol, T+B en clé de fa) est générée ; la voix à jouer est surlignée en bleu et se joue note par note.
-  - *Dictée à l'oreille* : la mélodie est jouée, à la fois de la reproduire au clavier ; la partition peut être révélée.
-- **Générateur d'exercices musicaux** : harmonisation diatonique à 4 voix avec mouvement conjoint, sans croisement de voix, sur des enchaînements d'accords (I–IV–V–vi…).
-- **Clavier pianoforte** jouable à la souris, au tactile, ou avec les touches `A W S E D F T G Y H U J K O L P ;` (décalage d'octave inclus).
-- **Lecture audio** de chaque voix ou de l'harmonie complète (Web Audio API, timbre doux type chœur).
-- **3 niveaux** (plages resserrées / tonalités / tempo) et 7 tonalités majeures.
-- **Statistiques** : série en cours, record, précision de session et globale (sauvegardées en `localStorage`).
+## Flux de travail
 
-## Lancer l'application
+1. **PDF** déposé dans `Dkod-part/partitions/` → conversion automatique → `.musicxml` + `.report.json` dans `output/`
+2. **SATB Reader Pro** liste automatiquement la bibliothèque (`output/`) — un clic ouvre l'œuvre
+3. **Lecture voix par voix** : la voix choisie est surlignée en bleu, on la joue au clavier (souris, tactile ou touches d'ordinateur) ; les silences sont sautés automatiquement
+4. Le **PDF original** peut être affiché en référence ; « ✏️ Corriger » envoie la partition dans l'éditeur (saisie clavier, gomme, zoom) pour réparer les erreurs d'OMR
 
-Site 100 % statique, aucune dépendance à installer. La seule ressource externe est la bibliothèque de rendu [VexFlow](https://www.vexflow.com/) chargée depuis un CDN.
+## Fonctions
+
+- **Bibliothèque intégrée** : liste les `.musicxml` de `Dkod-part/output/` via l'API GitHub (configurable par paramètres d'URL `?lib=owner/repo&ref=branche&path=dossier`) ; import local ou par URL brute également possible
+- **Lecture** : double portée SATB (VexFlow), **fenêtre glissante de 8 mesures** (suit la position — Mozart 142 mesures tient dans l'écran), playback 4 voix ou voix seule, tempo réglable ♩ = 40–168
+- **Pratique** : validation note par note, streak/record/precision (localStorage), **boucle sur une plage de mesures**, **métronome** (temps fort sur le 1er temps)
+- **Parsing MusicXML robuste** : voix reconnues par nom de partie (Soprano/Alto/Tenor/Bass) ou par ordre/hauteur, silences, notes pointées, liaisons fusionnées, armures de 7 ♭ à 7 ♯
+
+## Lancer localement
 
 ```bash
-cd satb-trainer
-python3 -m http.server 8000
-# puis ouvrir http://localhost:8000
+cd satb-trainer   # racine du dépôt
+python3 -m http.server 8000   # http://localhost:8000
 ```
 
-(Ouvrir directement `index.html` dans un navigateur fonctionne aussi.)
+Site statique sans build ; dépendances CDN : VexFlow (rendu) et PDF.js (référence).
 
 ## Structure
 
 ```
-index.html          Page unique (interface)
-css/style.css       Styles (thème sombre, clavier, surlignages, éditeur)
-js/theory.js        Notes, tonalités, plages SATB, génération (mélodies + chorales)
-js/exercises.js     Générateurs d'exercices par mode
-js/render.js        Rendu VexFlow (portée simple et double portée SATB, durées libres)
-js/audio.js         Web Audio API (notes, séquences synchronisées à l'UI)
+index.html          Interface du lecteur
+css/style.css       Styles
+js/theory.js        Notes {sp, alt}, tonalités, conversions MIDI
+js/render.js        Rendu VexFlow (fenêtre de mesures, silences, durées libres)
+js/audio.js         Web Audio : lecture stoppable par bus, métronome
 js/keyboard.js      Clavier pianoforte (souris / tactile / touches clavier)
-js/editor.js        Éditeur de partition (PDF/image en référence, clic-portées, MusicXML)
-js/app.js           Contrôleur : états, boucle de jeu, statistiques
+js/exercises.js     (hérité de la v1, conservé pour compatibilité)
+js/editor.js        Parseur MusicXML + éditeur de corrections (saisie clavier, gomme)
+js/app.js           Lecteur : bibliothèque, pratique, boucle, métronome
 ```
+
+## Historique
+
+La v1 (exercices générés : décodage, chorales aléatoires, dictée) est archivée sous le tag
+[`v1-entrainement`](https://github.com/outhaume-side/SATB/releases/tag/v1-entrainement).

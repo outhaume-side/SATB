@@ -1,4 +1,6 @@
-/* Contrôleur principal : états, interface, boucle de jeu, statistiques. */
+/* SATB Reader Pro — lecture de partitions chorales réelles.
+ * Bibliothèque Dkod-part, pratique voix par voix, boucle de mesures,
+ * métronome, tempo réglable, référence PDF. */
 (function () {
   'use strict';
 
@@ -6,50 +8,49 @@
   const A = window.SatbAudio;
   const R = window.SatbRender;
   const K = window.SatbKeyboard;
-  const E = window.SatbExercises;
+  const E = window.SatbEditor;
 
-  const DECODE_QUESTIONS = 10;
+  const LIBRARY_DEFAULT = { repo: 'outhaume-side/Dkod-part', ref: 'main', path: 'output' };
+  const WINDOW_MEASURES = 8;
+  const PDFJS_VERSION = '3.11.174';
+
+  function libraryConfig() {
+    const q = new URLSearchParams(location.search);
+    return {
+      repo: q.get('lib') || LIBRARY_DEFAULT.repo,
+      ref: q.get('ref') || LIBRARY_DEFAULT.ref,
+      path: q.get('path') || LIBRARY_DEFAULT.path,
+    };
+  }
 
   const state = {
-    mode: 'score',
-    level: 'moyen',
-    voicePref: 'random',
-    keyPref: 'auto',
-    custom: null,
-    othersAudible: true,
-    bpm: 80,
-    ex: null,
+    score: null,           /* { title, key, lines, durs, midiLines, measures } */
+    voice: 'S',
     idx: 0,
     firstTry: true,
-    qIndex: 0,
-    qFirstTry: true,
-    session: { attempts: 0, correct: 0, done: 0 },
+    othersAudible: true,
+    metronome: false,
+    metro: null,
+    bpm: 80,
+    loop: { on: false, start: 1, end: null },
+    session: { attempts: 0, correct: 0 },
     playback: null,
     locked: false,
   };
 
   let streak = 0;
   let stats = loadStats();
+  let audioWarned = false;
 
   function loadStats() {
     try {
       const raw = localStorage.getItem('satb-trainer-stats');
       if (raw) {
         const parsed = JSON.parse(raw);
-        return {
-          best: parsed.best || 0,
-          decode: parsed.decode || { attempts: 0, correct: 0 },
-          score: parsed.score || { attempts: 0, correct: 0 },
-          ear: parsed.ear || { attempts: 0, correct: 0 },
-        };
+        return { best: parsed.best || 0, attempts: parsed.attempts || 0, correct: parsed.correct || 0 };
       }
-    } catch (e) { /* stockage indisponible : on continue sans persistance */ }
-    return {
-      best: 0,
-      decode: { attempts: 0, correct: 0 },
-      score: { attempts: 0, correct: 0 },
-      ear: { attempts: 0, correct: 0 },
-    };
+    } catch (e) { /* stockage indisponible */ }
+    return { best: 0, attempts: 0, correct: 0 };
   }
 
   function saveStats() {
@@ -60,15 +61,20 @@
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    mode: $('mode'), level: $('level'), voice: $('voice'), keySel: $('key-sel'),
-    voiceGroup: $('voice-group'), btnReveal: $('btn-reveal'),
-    playAll: $('btn-play'), others: $('btn-others'), newEx: $('btn-new'),
+    lib: $('lib-select'), libReload: $('btn-lib-reload'),
+    voice: $('voice'),
     bpmDown: $('bpm-down'), bpmUp: $('bpm-up'), bpmSlider: $('bpm-slider'), bpmLabel: $('bpm-label'),
+    play: $('btn-play'), others: $('btn-others'), metro: $('btn-metro'),
+    loopBtn: $('btn-loop'), restart: $('btn-restart'),
+    loopRow: $('loop-row'), loopStart: $('loop-start'), loopEnd: $('loop-end'), loopInfo: $('loop-info'),
     feedback: $('feedback'), score: $('score'), title: $('exercise-title'),
-    kb: $('keyboard'), kbLabel: $('kb-octave-label'),
-    kbDown: $('kb-oct-down'), kbUp: $('kb-oct-up'),
-    statStreak: $('stat-streak'), statBest: $('stat-best'),
-    statSession: $('stat-session'), statGlobal: $('stat-global'),
+    fileXml: $('file-xml'), url: $('url'), urlLoad: $('url-load'),
+    filePdf: $('file-pdf'), pagePrev: $('page-prev'), pageNext: $('page-next'), pageLabel: $('page-label'),
+    viewer: $('reference-viewer'), canvas: $('pdf-canvas'), img: $('ref-img'),
+    editCurrent: $('btn-edit-current'),
+    kb: $('keyboard'), kbLabel: $('kb-octave-label'), kbDown: $('kb-oct-down'), kbUp: $('kb-oct-up'),
+    statProgress: $('stat-progress'), statStreak: $('stat-streak'),
+    statBest: $('stat-best'), statSession: $('stat-session'),
   };
 
   function setFeedback(text, kind) {
@@ -78,23 +84,35 @@
 
   function pct(c, a) { return a === 0 ? '—' : Math.round((100 * c) / a) + '%'; }
 
-  function updateStats() {
-    el.statStreak.textContent = streak;
-    el.statBest.textContent = stats.best;
-    if (state.mode === 'decode') {
-      el.statSession.textContent = state.session.correct + '/' + DECODE_QUESTIONS;
-    } else {
-      el.statSession.textContent = state.session.done + ' exo · ' + pct(state.session.correct, state.session.attempts);
-    }
-    const totalA = stats.decode.attempts + stats.score.attempts + stats.ear.attempts;
-    const totalC = stats.decode.correct + stats.score.correct + stats.ear.correct;
-    el.statGlobal.textContent = pct(totalC, totalA);
+  function nonRestCount(v, fromIdx, toIdx) {
+    let n = 0;
+    const seq = state.score.lines[v];
+    for (let i = fromIdx; i < toIdx && i < seq.length; i++) { if (!seq[i].rest) { n += 1; } }
+    return n;
   }
 
-  function registerAttempt(modeKey, firstTryCorrect) {
-    stats[modeKey].attempts += 1;
+  function updateStats() {
+    if (!state.score) {
+      el.statProgress.textContent = '—';
+      el.statSession.textContent = '—';
+    } else {
+      const seq = state.score.lines[state.voice];
+      const endIdx = practiceEndIdx();
+      const startIdx = practiceStartIdx();
+      const total = nonRestCount(state.voice, startIdx, endIdx);
+      let played = 0;
+      for (let i = startIdx; i < Math.min(state.idx, endIdx); i++) { if (!seq[i].rest) { played += 1; } }
+      el.statProgress.textContent = played + '/' + total;
+      el.statSession.textContent = pct(state.session.correct, state.session.attempts);
+    }
+    el.statStreak.textContent = streak;
+    el.statBest.textContent = stats.best;
+  }
+
+  function registerAttempt(firstTryCorrect) {
+    stats.attempts += 1;
     if (firstTryCorrect) {
-      stats[modeKey].correct += 1;
+      stats.correct += 1;
       state.session.correct += 1;
       streak += 1;
       if (streak > stats.best) { stats.best = streak; }
@@ -111,301 +129,198 @@
     state.locked = false;
   }
 
-  /* ---------- Nouveaux exercices ---------- */
+  /* ---------- Métronome ---------- */
 
-  function newExercise() {
-    cancelPlayback();
-    state.firstTry = true;
-    state.idx = 0;
-    state.qFirstTry = true;
+  function setMetronome(on) {
+    state.metronome = on;
+    el.metro.classList.toggle('active', on);
+    if (on) { startMetro(); } else { stopMetro(); }
+  }
+  function startMetro() {
+    if (state.metro || !state.metronome) { return; }
+    state.metro = A.startMetronome(state.bpm);
+  }
+  function stopMetro() {
+    if (state.metro) { state.metro.stop(); state.metro = null; }
+  }
 
-    if (state.mode === 'decode') {
-      if (state.qIndex >= DECODE_QUESTIONS) { state.qIndex = 0; state.session = { attempts: 0, correct: 0, done: 0 }; }
-      state.ex = E.newDecode(state.level, state.keyPref);
-      R.renderDecode(el.score, state.ex.sp, state.ex.key, state.ex.voice);
-      el.title.textContent = 'Question ' + (state.qIndex + 1) + '/' + DECODE_QUESTIONS +
-        ' — Voix : ' + T.VOICE_LABELS[state.ex.voice] +
-        ' (' + (state.ex.voice === 'S' || state.ex.voice === 'A' ? 'clé de sol' : 'clé de fa') + ')' +
-        ' — ' + T.KEY_LABELS[state.ex.key];
-      setFeedback('Lis la note et joue-la sur le clavier.', 'info');
-    } else if (state.mode === 'score') {
-      if (state.custom) {
-        const c = state.custom;
-        const midiLines = {};
-        T.VOICES.forEach((v) => {
-          midiLines[v] = c.lines[v].map((p) => (p.rest ? null : T.pitchMidi(p, c.key)));
-        });
-        state.ex = {
-          type: 'score',
-          key: c.key,
-          voice: state.voicePref !== 'random' ? state.voicePref : T.choice(T.VOICES),
-          lines: c.lines,
-          midiLines,
-          durs: c.durs,
-        };
-      } else {
-        state.ex = E.newScore(state.level, state.keyPref, state.voicePref);
-      }
-      renderScoreCurrent();
-      el.title.textContent = (state.custom ? 'Partition importée — voix à jouer : ' : 'Partition SATB — voix à jouer : ') +
-        T.VOICE_LABELS[state.ex.voice] +
-        ' — ' + T.KEY_LABELS[state.ex.key] + ' — ' + state.ex.midiLines[state.ex.voice].length + ' notes';
-      setFeedback('Joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu), note par note. "▶ Écouter" pour l’entendre d’abord (basculez "Autres voix" pour entendre la seule voix).', 'info');
-    } else {
-      state.ex = E.newEar(state.level, state.keyPref, state.voicePref);
-      el.score.innerHTML = '';
-      el.title.textContent = 'Dictée — ' + T.VOICE_LABELS[state.ex.voice] + ' — ' + T.KEY_LABELS[state.ex.key] +
-        ' — ' + state.ex.midis.length + ' notes';
-      setFeedback('Écoute la mélodie puis rejoue-la sur le clavier. "👁 Voir" affiche la partition.', 'info');
-      setTimeout(() => playSequenceHighlight(false), 350);
+  /* ---------- Géométrie de la partition ---------- */
+
+  function beatOf(voice, idx) {
+    const d = state.score.durs[voice];
+    let t = 0;
+    for (let i = 0; i < idx && i < d.length; i++) { t += d[i]; }
+    return t;
+  }
+
+  function firstIdxInMeasure(voice, m) {
+    const target = (m - 1) * 4;
+    const d = state.score.durs[voice];
+    let t = 0;
+    for (let i = 0; i < d.length; i++) {
+      if (t >= target) { return i; }
+      t += d[i];
     }
+    return d.length;
+  }
+
+  function practiceStartIdx() {
+    return firstIdxInMeasure(state.voice, state.loop.on ? state.loop.start : 1);
+  }
+  function practiceEndIdx() {
+    return firstIdxInMeasure(state.voice, (state.loop.on ? state.loop.end : state.score.measures) + 1);
+  }
+
+  /* ---------- Chargement de partitions ---------- */
+
+  function loadScoreData(data, title) {
+    cancelPlayback();
+    stopMetro();
+    const key = data.key && T.KEYS[data.key] ? data.key : 'C';
+    const lines = {};
+    const durs = {};
+    const midiLines = {};
+    T.VOICES.forEach((v) => {
+      lines[v] = data.lines[v].map((n) => ({ ...n }));
+      durs[v] = data.durs[v].slice();
+      midiLines[v] = lines[v].map((p) => (p.rest ? null : T.pitchMidi(p, key)));
+    });
+    const measures = Math.max(1, ...T.VOICES.map((v) =>
+      Math.ceil(durs[v].reduce((s, d) => s + d, 0) / 4)));
+    state.score = { title, key, lines, durs, midiLines, measures };
+    state.voice = el.voice.value || 'S';
+    state.loop = { on: false, start: 1, end: measures };
+    el.loopStart.value = 1;
+    el.loopEnd.value = measures;
+    el.loopRow.classList.add('hidden');
+    el.loopBtn.classList.remove('active');
+    state.session = { attempts: 0, correct: 0 };
+    state.idx = practiceStartIdx();
+    state.firstTry = true;
+    renderPractice();
+    updateTitle();
     updateStats();
+    setFeedback('« ' + title + ' » chargée — ' + measures + ' mesures, ' + T.KEY_LABELS[key] +
+      '. Jouez la voix ' + T.VOICE_LABELS[state.voice] + ' (bleu) note par note, ou ▶ Écouter.', 'info');
   }
 
-  /* ---------- Rendu selon l'état ---------- */
-
-  function renderScoreCurrent(playingIndex) {
-    if (!state.ex) { return; }
-    const opts = {
-      highlightVoice: state.ex.voice,
-      currentIndex: playingIndex !== undefined ? playingIndex : state.idx,
-      playedUpTo: playingIndex !== undefined ? 0 : state.idx,
-    };
-    R.renderScore(el.score, state.ex.lines, state.ex.key, opts);
+  function updateTitle() {
+    el.title.textContent = state.score.title + ' — ' + T.KEY_LABELS[state.score.key] +
+      ' — ' + state.score.measures + ' mesures — voix : ' + T.VOICE_LABELS[state.voice] +
+      (state.loop.on ? ' — boucle m.' + state.loop.start + '→' + state.loop.end : '');
   }
 
-  function renderMelodyPractice(playingIndex) {
-    if (!state.ex) { return; }
-    R.renderMelody(el.score, state.ex.sps, state.ex.key, state.ex.voice, {
-      highlightIndex: playingIndex !== undefined ? playingIndex : undefined,
+  async function loadScoreFromUrl(url, title) {
+    setFeedback('Chargement de « ' + title + ' »…', 'info');
+    try {
+      const res = await fetch(url);
+      if (!res.ok) { throw new Error('HTTP ' + res.status); }
+      loadScoreData(E.parseMusicXml(await res.text()), title);
+    } catch (e) {
+      setFeedback('✘ Impossible de lire la partition : ' + e.message, 'bad');
+    }
+  }
+
+  /* ---------- Bibliothèque Dkod-part ---------- */
+
+  async function loadLibrary() {
+    const cfg = libraryConfig();
+    el.lib.innerHTML = '<option value="">Chargement…</option>';
+    try {
+      const res = await fetch('https://api.github.com/repos/' + cfg.repo +
+        '/contents/' + cfg.path + '?ref=' + cfg.ref);
+      if (!res.ok) { throw new Error('HTTP ' + res.status); }
+      const files = await res.json();
+      const xmls = files.filter((f) => /\.(music)?xml$/i.test(f.name));
+      if (!xmls.length) { throw new Error('aucun MusicXML dans ' + cfg.repo + '/' + cfg.path); }
+      el.lib.innerHTML = '<option value="">— Choisir une partition —</option>' +
+        xmls.map((f) => '<option value="' + f.download_url + '">' +
+          f.name.replace(/\.(music)?xml$/i, '') + '</option>').join('');
+    } catch (e) {
+      el.lib.innerHTML = '<option value="">Bibliothèque indisponible — ' + e.message + '</option>';
+    }
+  }
+
+  /* ---------- Rendu (fenêtre de mesures) ---------- */
+
+  function renderPractice(playingIndex) {
+    if (!state.score) { return; }
+    const v = state.voice;
+    const cur = playingIndex !== undefined ? playingIndex : state.idx;
+    const beat = beatOf(v, playingIndex !== undefined ? playingIndex : state.idx);
+    let from = Math.floor((beat / 4) / WINDOW_MEASURES) * WINDOW_MEASURES;
+    if (state.loop.on) {
+      const loopStartM = state.loop.start - 1;
+      const curM = Math.floor(beat / 4);
+      if (curM >= loopStartM && curM < state.loop.end &&
+          curM - loopStartM < WINDOW_MEASURES) {
+        from = Math.floor(loopStartM / WINDOW_MEASURES) * WINDOW_MEASURES;
+      }
+    }
+    from = Math.max(0, Math.min(from, Math.max(0, state.score.measures - WINDOW_MEASURES)));
+    const to = Math.min(state.score.measures, from + WINDOW_MEASURES);
+    R.renderScore(el.score, state.score.lines, state.score.key, {
+      durs: state.score.durs,
+      highlightVoice: v,
+      currentIndex: playingIndex !== undefined ? playingIndex : undefined,
       playedUpTo: playingIndex !== undefined ? 0 : state.idx,
+      measureWindow: { from, to },
     });
   }
 
   /* ---------- Lecture audio ---------- */
 
-  function playSequenceHighlight(forPractice) {
-    if (!state.ex) { return; }
-    cancelPlayback();
-    const midis = state.ex.midis;
-    const bpm = state.bpm;
-    state.locked = true;
-    const output = A.createOutput();
-    const handle = A.playSequence(midis, bpm, (i) => {
-      if (forPractice) { renderMelodyPractice(i); }
-      else { R.renderMelody(el.score, state.ex.sps, state.ex.key, state.ex.voice, { highlightIndex: i }); }
-    }, () => {
-      state.playback = null;
-      state.locked = false;
-      if (forPractice) { renderMelodyPractice(); }
-      else { setFeedback('À toi : rejoue la mélodie sur le clavier.', 'info'); }
-    }, output);
-    state.playback = { stop() { handle.stop(); A.killOutput(output); } };
-    setFeedback('Lecture en cours…', 'info');
-  }
-
   function playScore() {
-    if (!state.ex || state.ex.type !== 'score') { return; }
+    if (!state.score) { return; }
     cancelPlayback();
+    stopMetro();
     const onlyVoice = !state.othersAudible;
     const output = A.createOutput();
-    const m = state.ex.midiLines;
-    const durs = state.ex.durs;
     const beat = 60 / state.bpm;
     const ac = A.audioContext();
-    const base = ac.currentTime + 0.08;
+    const base = ac.currentTime + 0.12;
     const uiTimers = [];
-    const voices = onlyVoice ? [state.ex.voice] : T.VOICES;
+    const voices = onlyVoice ? [state.voice] : T.VOICES;
+    const startM = state.loop.on ? state.loop.start : 1;
+    const endM = state.loop.on ? state.loop.end : state.score.measures;
     let maxBeats = 0;
 
     voices.forEach((v) => {
+      const startIdx = firstIdxInMeasure(v, startM);
+      const endIdx = firstIdxInMeasure(v, endM + 1);
+      const startBeat = beatOf(v, startIdx);
+      const seq = state.score.midiLines[v];
+      const d = state.score.durs[v];
       let t = 0;
-      m[v].forEach((midi, i) => {
-        const durBeats = (durs && durs[v] && durs[v][i]) || 1;
-        if (midi !== null) {
+      for (let i = startIdx; i < endIdx; i++) {
+        const durBeats = d[i] || 1;
+        if (seq[i] !== null) {
           const when = base + t * beat;
-          A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95),
-            v === state.ex.voice ? 0.16 : 0.09, output);
-        }
-        if (v === state.ex.voice && midi !== null) {
-          const when = base + t * beat;
-          uiTimers.push(setTimeout(() => renderScoreCurrent(i), (when - ac.currentTime) * 1000));
+          A.playTone(seq[i], when, Math.max(0.2, durBeats * beat * 0.95),
+            v === state.voice ? 0.16 : 0.09, output);
+          if (v === state.voice) {
+            uiTimers.push(setTimeout(() => { renderPractice(i); updateStats(); }, (when - ac.currentTime) * 1000));
+          }
         }
         t += durBeats;
-      });
-      maxBeats = Math.max(maxBeats, t);
+      }
+      maxBeats = Math.max(maxBeats, beatOf(v, endIdx) - startBeat);
     });
+
     uiTimers.push(setTimeout(() => {
       state.playback = null;
       state.locked = false;
-      renderScoreCurrent();
-      setFeedback('À toi : joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu).', 'info');
+      startMetro();
+      renderPractice();
+      setFeedback('À toi : joue la ligne ' + T.VOICE_LABELS[state.voice] + ' (en bleu).', 'info');
     }, (base - ac.currentTime + maxBeats * beat) * 1000));
 
     state.playback = { stop() { uiTimers.forEach(clearTimeout); A.killOutput(output); } };
     state.locked = true;
-    setFeedback('Lecture en cours…', 'info');
+    setFeedback('Lecture en cours… (' + startM + '→' + endM + ', ♩ = ' + state.bpm + ')', 'info');
   }
 
   /* ---------- Entrées joueur ---------- */
-
-  function successFeedback(noteName) {
-    setFeedback('✔ Juste ! (' + noteName + ')', 'good');
-  }
-
-  function handleInput(midi) {
-    if (!state.ex || state.locked || state.playback) { return; }
-    K.setPressed(midi, true);
-    setTimeout(() => K.setPressed(midi, false), 150);
-
-    if (state.mode === 'decode') {
-      const ex = state.ex;
-      if (midi === ex.midi) {
-        K.flash(midi, 'target');
-        successFeedback(K.noteName(midi));
-        registerAttempt('decode', state.qFirstTry);
-        state.qIndex += 1;
-        state.qFirstTry = true;
-        if (state.qIndex >= DECODE_QUESTIONS) {
-          setFeedback('🎉 Session terminée : ' + state.session.correct + '/' + DECODE_QUESTIONS +
-            '. Lance "⏭ Nouvel exercice" pour une nouvelle série.', 'good');
-          state.locked = true;
-        } else {
-          state.locked = true;
-          setTimeout(() => { state.locked = false; nextDecodeQuestion(); }, 850);
-        }
-      } else {
-        K.flash(ex.midi, 'target');
-        setFeedback('✘ Ce n’est pas la bonne note — la réponse est surlignée sur le clavier. Essaie encore !', 'bad');
-        if (state.qFirstTry) { registerAttempt('decode', false); }
-        state.qFirstTry = false;
-      }
-      return;
-    }
-
-    const isScore = state.mode === 'score';
-    const seq = isScore ? state.ex.midiLines[state.ex.voice] : state.ex.midis;
-    /* Les silences ne se jouent pas : on avance automatiquement jusqu'à la prochaine note. */
-    while (isScore && seq[state.idx] === null && state.idx < seq.length) {
-      state.idx += 1;
-      if (isScore) { renderScoreCurrent(); }
-    }
-    if (isScore && state.idx >= seq.length) {
-      registerAttempt(isScore ? 'score' : 'ear', true);
-      state.session.done += 1;
-      setFeedback('🎉 Exercice réussi ! "⏭ Nouvel exercice" pour continuer.', 'good');
-      state.locked = true;
-      updateStats();
-      return;
-    }
-    const targetMidi = isScore ? seq[state.idx] : state.ex.midis[state.idx];
-    if (midi === targetMidi) {
-      successFeedback(K.noteName(midi));
-      state.idx += 1;
-      state.firstTry = true;
-      if (isScore) { renderScoreCurrent(); } else { renderMelodyPractice(); }
-      if (state.idx >= state.ex.midiLines[state.ex.voice].length) {
-        registerAttempt(isScore ? 'score' : 'ear', true);
-        state.session.done += 1;
-        setFeedback('🎉 Exercice réussi ! "⏭ Nouvel exercice" pour continuer.', 'good');
-        state.locked = true;
-        updateStats();
-      }
-    } else {
-      K.flash(targetMidi, 'target');
-      setFeedback('✘ La bonne note est surlignée sur le clavier — rejoue-la.', 'bad');
-      if (state.firstTry) { registerAttempt(isScore ? 'score' : 'ear', false); }
-      state.firstTry = false;
-    }
-  }
-
-  function nextDecodeQuestion() {
-    if (!state.ex || state.mode !== 'decode') { return; }
-    state.ex = E.newDecode(state.level, state.keyPref);
-    R.renderDecode(el.score, state.ex.sp, state.ex.key, state.ex.voice);
-    el.title.textContent = 'Question ' + (state.qIndex + 1) + '/' + DECODE_QUESTIONS +
-      ' — Voix : ' + T.VOICE_LABELS[state.ex.voice] +
-      ' (' + (state.ex.voice === 'S' || state.ex.voice === 'A' ? 'clé de sol' : 'clé de fa') + ')' +
-      ' — ' + T.KEY_LABELS[state.ex.key];
-    setFeedback('Lis la note et joue-la sur le clavier.', 'info');
-    updateStats();
-  }
-
-  /* ---------- Écouteurs ---------- */
-
-  el.mode.addEventListener('change', () => {
-    state.mode = el.mode.value;
-    state.session = { attempts: 0, correct: 0, done: 0 };
-    state.qIndex = 0;
-    el.voiceGroup.style.visibility = state.mode === 'decode' ? 'hidden' : 'visible';
-    el.btnReveal.style.display = state.mode === 'ear' ? '' : 'none';
-    newExercise();
-  });
-
-  el.level.addEventListener('change', () => { state.level = el.level.value; setBpm(T.LEVELS[state.level].bpm); newExercise(); });
-
-  /* ---------- Tempo (valeur de la noire) ---------- */
-
-  function setBpm(value) {
-    state.bpm = Math.min(168, Math.max(40, Math.round(value / 4) * 4));
-    el.bpmSlider.value = state.bpm;
-    el.bpmLabel.textContent = '♩ = ' + state.bpm;
-    try { localStorage.setItem('satb-trainer-bpm', String(state.bpm)); } catch (e) { /* ignore */ }
-  }
-  el.bpmDown.addEventListener('click', () => setBpm(state.bpm - 4));
-  el.bpmUp.addEventListener('click', () => setBpm(state.bpm + 4));
-  el.bpmSlider.addEventListener('input', () => setBpm(parseInt(el.bpmSlider.value, 10)));
-  try {
-    const savedBpm = parseInt(localStorage.getItem('satb-trainer-bpm'), 10);
-    if (savedBpm >= 40 && savedBpm <= 168) { state.bpm = savedBpm; }
-  } catch (e) { /* ignore */ }
-  el.voice.addEventListener('change', () => { state.voicePref = el.voice.value; newExercise(); });
-  el.keySel.addEventListener('change', () => { state.keyPref = el.keySel.value; newExercise(); });
-
-  el.newEx.addEventListener('click', () => {
-    state.custom = null;
-    if (state.mode === 'decode' && state.qIndex >= DECODE_QUESTIONS) { state.qIndex = 0; state.session = { attempts: 0, correct: 0, done: 0 }; }
-    newExercise();
-  });
-
-  function startCustom(score) {
-    state.custom = score;
-    state.mode = 'score';
-    el.mode.value = 'score';
-    el.voiceGroup.style.visibility = 'visible';
-    el.btnReveal.style.display = 'none';
-    document.getElementById('editor-panel').classList.add('hidden');
-    state.session = { attempts: 0, correct: 0, done: 0 };
-    newExercise();
-  }
-  window.SatbEditor.setStartHandler(startCustom);
-  el.playAll.addEventListener('click', () => {
-    if (state.mode === 'score') { playScore(); }
-    else if (state.mode === 'ear') { playSequenceHighlight(true); }
-    else { A.playTone(state.ex.midi, undefined, 1.2, 0.2); }
-  });
-  el.others.addEventListener('click', () => {
-    state.othersAudible = !state.othersAudible;
-    el.others.classList.toggle('active', state.othersAudible);
-    el.others.textContent = state.othersAudible ? '🔊 Autres voix' : '🔇 Autres voix';
-    setFeedback(state.othersAudible
-      ? 'Lecture avec les 4 voix — touchez « Autres voix » pour les taire.'
-      : 'Lecture de la voix choisie seule — touchez « Autres voix » pour les réentendre.', 'info');
-  });
-  el.btnReveal.addEventListener('click', () => {
-    if (state.mode === 'ear' && state.ex) {
-      R.renderMelody(el.score, state.ex.sps, state.ex.key, state.ex.voice, { revealAll: true });
-    }
-  });
-
-  el.kbDown.addEventListener('click', () => K.shiftOctave(-1));
-  el.kbUp.addEventListener('click', () => K.shiftOctave(1));
-
-  document.addEventListener('keydown', K.handleComputerKey);
-
-  /* ---------- Démarrage ---------- */
-
-  let audioWarned = false;
 
   function playKeyPress(midi) {
     A.unlock();
@@ -416,6 +331,245 @@
     }
   }
 
+  function finishOrLoop() {
+    registerAttempt(state.firstTry);
+    if (state.loop.on) {
+      state.idx = firstIdxInMeasure(state.voice, state.loop.start);
+      state.firstTry = true;
+      renderPractice();
+      setFeedback('🔁 Boucle — on reprend à la mesure ' + state.loop.start + '.', 'good');
+    } else {
+      state.locked = true;
+      setFeedback('🎉 Partition terminée ! Précision : ' + pct(state.session.correct, state.session.attempts) + '.', 'good');
+    }
+    updateStats();
+  }
+
+  function handleInput(midi) {
+    if (!state.score || state.locked || state.playback) { return; }
+    K.setPressed(midi, true);
+    setTimeout(() => K.setPressed(midi, false), 150);
+
+    const seq = state.score.midiLines[state.voice];
+    const endIdx = practiceEndIdx();
+
+    /* Les silences ne se jouent pas : avance automatique. */
+    while (state.idx < seq.length && seq[state.idx] === null && state.idx < endIdx) {
+      state.idx += 1;
+    }
+    if (state.idx >= endIdx || state.idx >= seq.length) {
+      finishOrLoop();
+      renderPractice();
+      return;
+    }
+
+    if (midi === seq[state.idx]) {
+      successFeedback(K.noteName(midi));
+      state.idx += 1;
+      state.firstTry = true;
+      if (state.idx >= endIdx || state.idx >= seq.length) {
+        renderPractice();
+        finishOrLoop();
+      } else {
+        while (state.idx < seq.length && seq[state.idx] === null && state.idx < endIdx) {
+          state.idx += 1;
+        }
+        renderPractice();
+        updateStats();
+      }
+    } else {
+      let targetIdx = state.idx;
+      K.flash(seq[targetIdx], 'target');
+      setFeedback('✘ La bonne note est surlignée sur le clavier — rejouez-la.', 'bad');
+      if (state.firstTry) { registerAttempt(false); }
+      state.firstTry = false;
+    }
+  }
+
+  function successFeedback(noteName) {
+    setFeedback('✔ Juste ! (' + noteName + ')', 'good');
+  }
+
+  /* ---------- Bibliothèque / imports ---------- */
+
+  async function onFileXml(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) { return; }
+    try {
+      loadScoreData(E.parseMusicXml(await file.text()), file.name.replace(/\.(music)?xml$/i, ''));
+    } catch (err) {
+      setFeedback('✘ Impossible de lire ce MusicXML : ' + err.message, 'bad');
+    }
+  }
+
+  async function onUrlLoad() {
+    const url = el.url.value.trim();
+    if (!url) { return; }
+    const title = decodeURIComponent(url.split('/').pop() || 'Partition').replace(/\.(music)?xml$/i, '');
+    await loadScoreFromUrl(url, title);
+  }
+
+  /* ---------- Référence PDF / image ---------- */
+
+  let pdfDoc = null;
+  let pdfPage = 1;
+  let pdfPages = 0;
+
+  async function onFilePdf(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) { return; }
+    if (file.type.startsWith('image/')) { showImage(file); return; }
+    if (!window.pdfjsLib) {
+      setFeedback('Le lecteur PDF (PDF.js) n’a pas pu être chargé — vérifiez la connexion.', 'bad');
+      return;
+    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdn.jsdelivr.net/npm/pdfjs-dist@' + PDFJS_VERSION + '/build/pdf.worker.min.js';
+    const buf = await file.arrayBuffer();
+    pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+    pdfPage = 1;
+    pdfPages = pdfDoc.numPages;
+    el.viewer.classList.remove('hidden');
+    el.canvas.classList.remove('hidden');
+    el.img.classList.add('hidden');
+    updatePageNav();
+    renderPdfPage();
+  }
+
+  function showImage(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      el.viewer.classList.remove('hidden');
+      el.img.src = reader.result;
+      el.img.classList.remove('hidden');
+      el.canvas.classList.add('hidden');
+      updatePageNav();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function renderPdfPage() {
+    if (!pdfDoc) { return; }
+    const page = await pdfDoc.getPage(pdfPage);
+    const viewport = page.getViewport({ scale: 1.6 });
+    el.canvas.width = viewport.width;
+    el.canvas.height = viewport.height;
+    await page.render({ canvasContext: el.canvas.getContext('2d'), viewport }).promise;
+    updatePageNav();
+  }
+
+  function gotoPdfPage(p) {
+    if (!pdfDoc) { return; }
+    pdfPage = Math.min(pdfPages, Math.max(1, p));
+    renderPdfPage();
+  }
+
+  function updatePageNav() {
+    const has = !!pdfDoc;
+    el.pagePrev.style.display = has ? '' : 'none';
+    el.pageNext.style.display = has ? '' : 'none';
+    el.pageLabel.style.display = has ? '' : 'none';
+    if (has) { el.pageLabel.textContent = 'Page ' + pdfPage + ' / ' + pdfPages; }
+  }
+
+  /* ---------- Boucle ---------- */
+
+  function applyLoop() {
+    if (!state.score) { return; }
+    const startM = Math.max(1, parseInt(el.loopStart.value, 10) || 1);
+    const endM = Math.min(state.score.measures, parseInt(el.loopEnd.value, 10) || state.score.measures);
+    state.loop.start = Math.min(startM, endM);
+    state.loop.end = Math.max(startM, endM);
+    el.loopStart.value = state.loop.start;
+    el.loopEnd.value = state.loop.end;
+    el.loopInfo.textContent = 'plage m.' + state.loop.start + '→' + state.loop.end + ' (sur ' + state.score.measures + ')';
+    if (state.loop.on) {
+      cancelPlayback();
+      state.idx = firstIdxInMeasure(state.voice, state.loop.start);
+      state.firstTry = true;
+      renderPractice();
+      updateTitle();
+    }
+  }
+
+  /* ---------- Tempérment : tempo ---------- */
+
+  function setBpm(value) {
+    state.bpm = Math.min(168, Math.max(40, Math.round(value / 4) * 4));
+    el.bpmSlider.value = state.bpm;
+    el.bpmLabel.textContent = '♩ = ' + state.bpm;
+    if (state.metro) { startMetro(); }
+    try { localStorage.setItem('satb-trainer-bpm', String(state.bpm)); } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- Écouteurs ---------- */
+
+  el.lib.addEventListener('change', () => {
+    const url = el.lib.value;
+    if (!url) { return; }
+    const title = el.lib.selectedOptions[0].textContent;
+    loadScoreFromUrl(url, title);
+  });
+  el.libReload.addEventListener('click', loadLibrary);
+  el.voice.addEventListener('change', () => {
+    if (!state.score) { return; }
+    const m = Math.min(state.score.measures, Math.floor(beatOf(state.voice, state.idx) / 4) + 1);
+    state.voice = el.voice.value;
+    state.idx = firstIdxInMeasure(state.voice, m);
+    state.firstTry = true;
+    cancelPlayback();
+    renderPractice();
+    updateTitle();
+    updateStats();
+  });
+  el.play.addEventListener('click', playScore);
+  el.others.addEventListener('click', () => {
+    state.othersAudible = !state.othersAudible;
+    el.others.classList.toggle('active', state.othersAudible);
+    el.others.textContent = state.othersAudible ? '🔊 Autres voix' : '🔇 Autres voix';
+  });
+  el.metro.addEventListener('click', () => setMetronome(!state.metronome));
+  el.loopBtn.addEventListener('click', () => {
+    state.loop.on = !state.loop.on;
+    el.loopBtn.classList.toggle('active', state.loop.on);
+    el.loopRow.classList.toggle('hidden', !state.loop.on);
+    if (state.score) {
+      applyLoop();
+      if (!state.loop.on) { updateTitle(); }
+    }
+  });
+  el.loopStart.addEventListener('change', applyLoop);
+  el.loopEnd.addEventListener('change', applyLoop);
+  el.restart.addEventListener('click', () => {
+    cancelPlayback();
+    if (!state.score) { return; }
+    state.idx = practiceStartIdx();
+    state.firstTry = true;
+    renderPractice();
+    updateStats();
+    setFeedback('Retour au début' + (state.loop.on ? ' de la boucle (m.' + state.loop.start + ')' : '') + '.', 'info');
+  });
+  el.bpmDown.addEventListener('click', () => setBpm(state.bpm - 4));
+  el.bpmUp.addEventListener('click', () => setBpm(state.bpm + 4));
+  el.bpmSlider.addEventListener('input', () => setBpm(parseInt(el.bpmSlider.value, 10)));
+
+  el.fileXml.addEventListener('change', onFileXml);
+  el.urlLoad.addEventListener('click', onUrlLoad);
+  el.url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { onUrlLoad(); } });
+  el.filePdf.addEventListener('change', onFilePdf);
+  el.pagePrev.addEventListener('click', () => gotoPdfPage(pdfPage - 1));
+  el.pageNext.addEventListener('click', () => gotoPdfPage(pdfPage + 1));
+
+  el.editCurrent.addEventListener('click', () => {
+    if (!state.score) { setFeedback('Chargez d’abord une partition à corriger.', 'bad'); return; }
+    E.setScore({ key: state.score.key, lines: state.score.lines, durs: state.score.durs });
+    setFeedback('Partition envoyée dans l’éditeur — corrigez puis « ▶ Lire cette partition ».', 'info');
+  });
+
+  document.addEventListener('keydown', K.handleComputerKey);
+
+  /* ---------- Démarrage ---------- */
+
   const unlockAudio = () => A.unlock();
   document.addEventListener('pointerdown', unlockAudio);
   document.addEventListener('keydown', unlockAudio);
@@ -425,14 +579,25 @@
   K.build(el.kb);
   K.setPressHandler((midi) => {
     playKeyPress(midi);
-    if (window.SatbEditor.pianoCaptureActive()) {
-      window.SatbEditor.addPianoNote(midi);
+    if (E.pianoCaptureActive()) {
+      E.addPianoNote(midi);
       return;
     }
     handleInput(midi);
   });
-  window.SatbEditor.init();
-  el.voiceGroup.style.visibility = 'visible';
-  el.btnReveal.style.display = 'none';
-  newExercise();
+
+  try {
+    const savedBpm = parseInt(localStorage.getItem('satb-trainer-bpm'), 10);
+    if (savedBpm >= 40 && savedBpm <= 168) { state.bpm = savedBpm; }
+  } catch (e) { /* ignore */ }
+  el.bpmSlider.value = state.bpm;
+  el.bpmLabel.textContent = '♩ = ' + state.bpm;
+
+  E.init();
+  window.SatbEditor.setStartHandler((scoreData) => {
+    loadScoreData(scoreData, 'Partition corrigée');
+  });
+
+  loadLibrary();
+  updateStats();
 })();

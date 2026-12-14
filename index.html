@@ -3,55 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Trainer SATB — Apprentissage de la lecture de partition</title>
+<title>SATB Reader Pro — lecture de partitions chorales</title>
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4/build/cjs/vexflow.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 </head>
 <body>
 <header>
-  <h1>🎼 Trainer SATB</h1>
-  <p class="subtitle">Apprentissage du décodage et de la lecture de partitions chorales SATB, avec clavier</p>
+  <h1>🎼 SATB Reader <span class="pro-badge">Pro</span></h1>
+  <p class="subtitle">Lecture de partitions chorales réelles — bibliothèque Dkod-part, pratique voix par voix</p>
 </header>
 
 <nav id="toolbar">
   <div class="tool-group">
-    <label for="mode">Mode</label>
-    <select id="mode">
-      <option value="decode">Décodage de notes</option>
-      <option value="score" selected>Lecture de partition SATB</option>
-      <option value="ear">Dictée à l'oreille</option>
-    </select>
+    <label for="lib-select">Bibliothèque</label>
+    <select id="lib-select"><option value="">Chargement…</option></select>
   </div>
   <div class="tool-group">
-    <label for="level">Niveau</label>
-    <select id="level">
-      <option value="facile">Facile</option>
-      <option value="moyen" selected>Moyen</option>
-      <option value="difficile">Difficile</option>
-    </select>
-  </div>
-  <div class="tool-group" id="voice-group">
-    <label for="voice">Voix</label>
+    <label for="voice">Voix à travailler</label>
     <select id="voice">
-      <option value="random" selected>Aléatoire</option>
-      <option value="S">Soprano</option>
+      <option value="S" selected>Soprano</option>
       <option value="A">Alto</option>
       <option value="T">Ténor</option>
       <option value="B">Basse</option>
-    </select>
-  </div>
-  <div class="tool-group">
-    <label for="key-sel">Tonalité</label>
-    <select id="key-sel">
-      <option value="auto" selected>Auto (selon niveau)</option>
-      <option value="C">Do majeur</option>
-      <option value="G">Sol majeur</option>
-      <option value="D">Ré majeur</option>
-      <option value="A">La majeur</option>
-      <option value="F">Fa majeur</option>
-      <option value="Bb">Si♭ majeur</option>
-      <option value="Eb">Mi♭ majeur</option>
     </select>
   </div>
   <div class="tool-group">
@@ -64,45 +38,71 @@
     </div>
   </div>
   <div class="tool-group buttons">
-    <button id="btn-editor" title="Saisir ou importer une partition">✏️ Éditeur</button>
-    <button id="btn-play" title="Écouter (les 4 voix, ou la voix choisie seule)">▶ Écouter</button>
-    <button id="btn-others" title="Entendre ou taire les autres voix pendant la lecture" class="active">🔊 Autres voix</button>
-    <button id="btn-reveal" title="Afficher la solution (dictée)">👁 Voir</button>
-    <button id="btn-new">⏭ Nouvel exercice</button>
+    <button id="btn-play" title="Écouter la partition (ou la boucle)">▶ Écouter</button>
+    <button id="btn-others" title="Entendre ou taire les autres voix" class="active">🔊 Autres voix</button>
+    <button id="btn-metro" title="Métronome pendant la pratique">🥁 Métronome</button>
+    <button id="btn-loop" title="Répéter une plage de mesures">🔁 Boucle</button>
+    <button id="btn-restart" title="Revenir au début (de la boucle si active)">⏮ Début</button>
   </div>
 </nav>
+
+<div id="loop-row" class="loop-row hidden">
+  <strong>🔁 Boucle</strong>
+  <label>mesures <input type="number" id="loop-start" min="1" value="1"></label>
+  <span>→</span>
+  <label>à <input type="number" id="loop-end" min="1" value="8"></label>
+  <span id="loop-info"></span>
+</div>
 
 <div id="feedback" class="feedback"></div>
 
 <div class="stats-bar">
+  <span>Progression : <strong id="stat-progress">—</strong></span>
   <span>Streak : <strong id="stat-streak">0</strong></span>
   <span>Record : <strong id="stat-best">0</strong></span>
   <span>Session : <strong id="stat-session">—</strong></span>
-  <span>Global : <strong id="stat-global">—</strong></span>
 </div>
 
 <main>
+  <section id="import-row">
+    <label>📖 MusicXML
+      <input type="file" id="file-xml" accept=".xml,.mxl,.musicxml">
+    </label>
+    <label>… ou URL GitHub :
+      <input type="url" id="url" placeholder="https://raw.githubusercontent.com/…" size="30">
+    </label>
+    <button id="url-load">⬇ Charger</button>
+    <label>📄 PDF de référence
+      <input type="file" id="file-pdf" accept=".pdf,application/pdf,image/*">
+    </label>
+    <span id="page-label" style="display:none"></span>
+    <button id="page-prev" style="display:none" title="Page précédente">◀</button>
+    <button id="page-next" style="display:none" title="Page suivante">▶</button>
+    <button id="btn-edit-current" title="Envoyer la partition dans l'éditeur (corrections au clavier)">✏️ Corriger</button>
+  </section>
+
+  <div id="reference-viewer" class="hidden">
+    <canvas id="pdf-canvas" class="hidden"></canvas>
+    <img id="ref-img" class="hidden" alt="Partition de référence">
+  </div>
+
+  <section id="score-panel">
+    <div id="exercise-title">Chargez une partition depuis la bibliothèque (ou importez un MusicXML).</div>
+    <div id="score"></div>
+  </section>
+
+  <section id="keyboard-panel">
+    <div class="kb-controls">
+      <button id="kb-oct-down" title="Octave −">⬅ Octave −</button>
+      <span id="kb-octave-label">Clavier : C4 → E5</span>
+      <button id="kb-oct-up" title="Octave +">Octave + ➡</button>
+      <span class="kb-help">Touches clavier : <code>A W S E D F T G Y H U J K O L P ;</code></span>
+    </div>
+    <div id="keyboard"></div>
+  </section>
+
   <section id="editor-panel" class="hidden">
-    <h2>✏️ Saisie / import de partition</h2>
-    <div class="editor-controls">
-      <label>Importer la référence :
-        <input type="file" id="ed-file-pdf" accept=".pdf,application/pdf,image/*">
-      </label>
-      <label>Importer MusicXML :
-        <input type="file" id="ed-file-xml" accept=".xml,.mxl,.musicxml">
-      </label>
-      <label>… ou depuis une URL (GitHub) :
-        <input type="url" id="ed-url" placeholder="https://raw.githubusercontent.com/…" size="34">
-      </label>
-      <button id="ed-url-load">⬇ Charger l’URL</button>
-      <span id="ed-page-label" style="display:none"></span>
-      <button id="ed-page-prev" style="display:none" title="Page précédente">◀ Page</button>
-      <button id="ed-page-next" style="display:none" title="Page suivante">Page ▶</button>
-    </div>
-    <div id="reference-viewer" class="hidden">
-      <canvas id="pdf-canvas" class="hidden"></canvas>
-      <img id="ref-img" class="hidden" alt="Partition de référence">
-    </div>
+    <h2>✏️ Éditeur (corrections)</h2>
     <div class="editor-controls">
       <label>Voix saisie
         <select id="ed-voice">
@@ -139,36 +139,18 @@
       <button id="ed-undo" title="Supprimer la dernière note de la voix">↩ Annuler</button>
       <button id="ed-clear-voice">🗑 Vider la voix</button>
       <button id="ed-clear-all">🗑 Tout vider</button>
-      <button id="ed-practice" class="primary">▶ Entraînement sur cette partition</button>
+      <button id="ed-practice" class="primary">▶ Lire cette partition</button>
     </div>
-    <p class="editor-hint">💡 Le plus simple : activez « 🎹 Saisir au clavier » puis jouez les notes
-    sur le clavier pianoforte en bas de page — elles s'écrivent sur la portée dans la voix choisie,
-    dièses et bémols compris (touches noires). Sinon, touchez directement les portées
-    (clé de sol : Soprano/Alto — clé de fa : Ténor/Basse), avec le zoom pour la précision sur mobile
-    et « 🧽 Effacer » pour supprimer une note. Astuce : les apps de reconnaissance de partition
-    (PlayScore, ScanScore, MuseScore) exportent du MusicXML que vous pouvez importer ici directement.</p>
+    <p class="editor-hint">💡 Activez « 🎹 Saisir au clavier » puis jouez les notes sur le clavier
+    en bas de page — elles s'écrivent sur la portée, altérations comprises (touches noires).
+    Utilisez le zoom pour la précision sur mobile et « 🧽 Effacer » pour supprimer une note.</p>
     <div id="editor-score"></div>
-  </section>
-
-  <section id="score-panel">
-    <div id="exercise-title"></div>
-    <div id="score"></div>
-  </section>
-
-  <section id="keyboard-panel">
-    <div class="kb-controls">
-      <button id="kb-oct-down" title="Octave −">⬅ Octave −</button>
-      <span id="kb-octave-label">Clavier : C4 → E5</span>
-      <button id="kb-oct-up" title="Octave +">Octave + ➡</button>
-      <span class="kb-help">Touches clavier : <code>A W S E D F T G Y H U J K O L P ;</code></span>
-    </div>
-    <div id="keyboard"></div>
   </section>
 </main>
 
 <footer>
-  <p>Mode d'emploi : choisis un mode, lis la partition et joue la note demandée sur le clavier.
-  En mode <em>partition SATB</em>, la voix à jouer est surlignée en bleu. Utilise « 🔊 Tout » pour entendre l'harmonie et « 🎵 La voix » pour entendre la ligne à jouer.</p>
+  <p>Flux : PDF → <a href="https://github.com/outhaume-side/Dkod-part">Dkod-part</a> (conversion MusicXML) → bibliothèque ci-dessus → lecture voix par voix.
+  Le PDF original peut être affiché en référence ; « ✏️ Corriger » envoie la partition dans l'éditeur pour réparer les erreurs de reconnaissance.</p>
 </footer>
 
 <div id="vex-error" class="vex-error hidden">

@@ -130,5 +130,42 @@
     } catch (e) { /* ignore */ }
   }
 
-  window.SatbAudio = { playTone, playSequence, playChord, createOutput, killOutput, audioContext, unlock, isRunning };
+  /* Métronome : battement programmé à l'avance (lookahead), route propre pour stop net. */
+  let metroTimer = null;
+
+  function startMetronome(bpm) {
+    stopMetronome();
+    const ac = audioContext();
+    const output = createOutput();
+    let nextTime = ac.currentTime + 0.08;
+    let beatIdx = 0;
+    const tick = () => {
+      while (nextTime < ac.currentTime + 0.15) {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.frequency.value = beatIdx % 4 === 0 ? 1600 : 1000;
+        g.gain.setValueAtTime(0.0001, nextTime);
+        g.gain.linearRampToValueAtTime(0.12, nextTime + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, nextTime + 0.05);
+        osc.connect(g);
+        g.connect(output);
+        osc.start(nextTime);
+        osc.stop(nextTime + 0.06);
+        beatIdx += 1;
+        nextTime += 60 / bpm;
+      }
+      metroTimer = setTimeout(tick, 50);
+    };
+    tick();
+    return { output, stop() { stopMetronome(); killOutput(output); } };
+  }
+
+  function stopMetronome() {
+    if (metroTimer) { clearTimeout(metroTimer); metroTimer = null; }
+  }
+
+  window.SatbAudio = {
+    playTone, playSequence, playChord, createOutput, killOutput,
+    startMetronome, stopMetronome, audioContext, unlock, isRunning,
+  };
 })();

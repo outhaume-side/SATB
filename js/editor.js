@@ -8,7 +8,6 @@
   const T = window.SatbTheory;
   const R = window.SatbRender;
 
-  const PDFJS_VERSION = '3.11.174';
   const DURATIONS = [
     { beats: 0.5, label: 'Croche' },
     { beats: 1, label: 'Noire' },
@@ -28,9 +27,6 @@
     pianoInput: false,
     lines: { S: [], A: [], T: [], B: [] },
     durs: { S: [], A: [], T: [], B: [] },
-    pdfDoc: null,
-    page: 1,
-    pages: 0,
     geometry: null,
     started: false,
   };
@@ -53,16 +49,6 @@
       clearVoice: document.getElementById('ed-clear-voice'),
       clearAll: document.getElementById('ed-clear-all'),
       practice: document.getElementById('ed-practice'),
-      filePdf: document.getElementById('ed-file-pdf'),
-      fileXml: document.getElementById('ed-file-xml'),
-      url: document.getElementById('ed-url'),
-      urlLoad: document.getElementById('ed-url-load'),
-      pagePrev: document.getElementById('ed-page-prev'),
-      pageNext: document.getElementById('ed-page-next'),
-      pageLabel: document.getElementById('ed-page-label'),
-      viewer: document.getElementById('reference-viewer'),
-      canvas: document.getElementById('pdf-canvas'),
-      img: document.getElementById('ref-img'),
       score: document.getElementById('editor-score'),
     };
 
@@ -81,10 +67,12 @@
       els.key.appendChild(opt);
     });
 
-    els.toggle.addEventListener('click', () => {
-      els.panel.classList.toggle('hidden');
-      if (!els.panel.classList.contains('hidden')) { render(); }
-    });
+    if (els.toggle) {
+      els.toggle.addEventListener('click', () => {
+        els.panel.classList.toggle('hidden');
+        if (!els.panel.classList.contains('hidden')) { render(); }
+      });
+    }
     els.voice.addEventListener('change', () => { state.voice = els.voice.value; render(); });
     els.dur.addEventListener('change', () => { state.dur = parseFloat(els.dur.value); });
     els.acc.addEventListener('change', () => { state.acc = els.acc.value; });
@@ -102,12 +90,6 @@
     els.clearVoice.addEventListener('click', () => { clearVoice(state.voice); });
     els.clearAll.addEventListener('click', clearAll);
     els.practice.addEventListener('click', startPractice);
-    els.filePdf.addEventListener('change', onFilePdf);
-    els.fileXml.addEventListener('change', onFileXml);
-    els.urlLoad.addEventListener('click', onUrlLoad);
-    els.url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { onUrlLoad(); } });
-    els.pagePrev.addEventListener('click', () => gotoPage(state.page - 1));
-    els.pageNext.addEventListener('click', () => gotoPage(state.page + 1));
 
     els.score.addEventListener('pointerdown', onStaffClick);
     state.started = true;
@@ -248,82 +230,6 @@
     if (startHandler) { startHandler(exportScore()); }
   }
 
-  /* ---------- Référence PDF / image ---------- */
-
-  async function onFilePdf(e) {
-    const file = e.target.files && e.target.files[0];
-    if (!file) { return; }
-    if (file.type.startsWith('image/')) {
-      showImage(file);
-      return;
-    }
-    if (!window.pdfjsLib) {
-      alert('Le lecteur PDF (PDF.js) n’a pas pu être chargé — vérifiez la connexion internet.');
-      return;
-    }
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdn.jsdelivr.net/npm/pdfjs-dist@' + PDFJS_VERSION + '/build/pdf.worker.min.js';
-    const buf = await file.arrayBuffer();
-    state.pdfDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
-    state.page = 1;
-    state.pages = state.pdfDoc.numPages;
-    els.viewer.classList.remove('hidden');
-    els.canvas.classList.remove('hidden');
-    els.img.classList.add('hidden');
-    updatePageNav();
-    renderPdfPage();
-  }
-
-  function showImage(file) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      els.viewer.classList.remove('hidden');
-      els.img.src = reader.result;
-      els.img.classList.remove('hidden');
-      els.canvas.classList.add('hidden');
-      updatePageNav();
-    };
-    reader.readAsDataURL(file);
-  }
-
-  async function renderPdfPage() {
-    if (!state.pdfDoc) { return; }
-    const page = await state.pdfDoc.getPage(state.page);
-    const viewport = page.getViewport({ scale: 1.6 });
-    const canvas = els.canvas;
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-    updatePageNav();
-  }
-
-  function gotoPage(p) {
-    if (!state.pdfDoc) { return; }
-    state.page = Math.min(state.pages, Math.max(1, p));
-    renderPdfPage();
-  }
-
-  function updatePageNav() {
-    const hasPdf = !!state.pdfDoc;
-    els.pagePrev.style.display = hasPdf ? '' : 'none';
-    els.pageNext.style.display = hasPdf ? '' : 'none';
-    els.pageLabel.style.display = hasPdf ? '' : 'none';
-    if (hasPdf) { els.pageLabel.textContent = 'Page ' + state.page + ' / ' + state.pages; }
-  }
-
-  /* ---------- Import MusicXML ---------- */
-
-  async function onFileXml(e) {
-    const file = e.target.files && e.target.files[0];
-    if (!file) { return; }
-    const text = await file.text();
-    try {
-      importMusicXml(text);
-    } catch (err) {
-      alert('Impossible de lire ce fichier MusicXML : ' + err.message);
-    }
-  }
-
   const KEY_FROM_FIFTHS = {
     0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'B', 6: 'F#', 7: 'C#',
     '-1': 'F', '-2': 'Bb', '-3': 'Eb', '-4': 'Ab', '-5': 'Db', '-6': 'Gb', '-7': 'Cb',
@@ -338,7 +244,7 @@
     return null;
   }
 
-  function importMusicXml(text) {
+  function parseMusicXml(text) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) { throw new Error('XML invalide'); }
     const parts = Array.from(doc.querySelectorAll('part'));
@@ -405,7 +311,7 @@
           const stepIdx = T.STEPS.indexOf(step);
           if (stepIdx < 0) { return; }
           const sp = octave * 7 + stepIdx;
-          const keyName = fifths !== null ? KEY_FROM_FIFTHS[fifths] : state.key;
+          const keyName = fifths !== null ? KEY_FROM_FIFTHS[fifths] : 'C';
           const keyAlter = T.KEYS[keyName] ? (T.KEYS[keyName][step] || 0) : 0;
           const alt = alterNode && alter !== keyAlter ? alter : null;
           stream.push({ sp, alt, dur: durBeats });
@@ -445,32 +351,28 @@
       throw new Error('aucune note de hauteur trouvée');
     }
 
+    const lines = {};
+    const durs = {};
+    T.VOICES.forEach((v) => {
+      lines[v] = assigned[v].map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
+      durs[v] = assigned[v].map((n) => n.dur);
+    });
+    return { key: fifths !== null ? KEY_FROM_FIFTHS[fifths] : 'C', lines, durs };
+  }
+
+  /* Charge des données de partition (parseMusicXml ou exportScore) dans l'éditeur. */
+  function setScore(scoreData) {
     clearAll();
     T.VOICES.forEach((v) => {
-      state.lines[v] = assigned[v].map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
-      state.durs[v] = assigned[v].map((n) => n.dur);
+      state.lines[v] = scoreData.lines[v].map((n) => ({ ...n }));
+      state.durs[v] = scoreData.durs[v].slice();
     });
-    const keyFromFifths = fifths !== null ? KEY_FROM_FIFTHS[fifths] : null;
-    if (keyFromFifths) {
-      state.key = keyFromFifths;
-      els.key.value = keyFromFifths;
+    if (scoreData.key && T.KEYS[scoreData.key]) {
+      state.key = scoreData.key;
+      els.key.value = scoreData.key;
     }
     els.panel.classList.remove('hidden');
     render();
-  }
-
-  async function onUrlLoad() {
-    const url = els.url.value.trim();
-    if (!url) { return; }
-    try {
-      const res = await fetch(url);
-      if (!res.ok) { throw new Error('HTTP ' + res.status); }
-      const text = await res.text();
-      importMusicXml(text);
-    } catch (err) {
-      alert('Chargement impossible : ' + err.message +
-        '\n( utilisez l’URL brute : https://raw.githubusercontent.com/… )');
-    }
   }
 
   function avgPitch(notes) {
@@ -503,6 +405,8 @@
   window.SatbEditor = {
     init,
     exportScore,
+    parseMusicXml,
+    setScore,
     pianoCaptureActive,
     addPianoNote,
     setStartHandler(fn) { startHandler = fn; },

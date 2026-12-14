@@ -134,16 +134,18 @@
     T.VOICES.forEach((v) => { chunks[v] = chunkByMeasure(lines[v], opts.durs && opts.durs[v]); });
     const measureCount = Math.max(1, ...T.VOICES.map((v) => chunks[v].length));
     const measureWidth = 400;
-    const width = 20 + measureCount * measureWidth;
+    const windowFrom = opts.measureWindow ? Math.max(0, Math.min(opts.measureWindow.from, measureCount - 1)) : 0;
+    const windowTo = opts.measureWindow ? Math.min(measureCount, Math.max(windowFrom + 1, opts.measureWindow.to)) : measureCount;
+    const width = 20 + (windowTo - windowFrom) * measureWidth;
     const height = 300;
     const ctx = prepare(container, width, height);
     let geometry = null;
 
-    for (let m = 0; m < measureCount; m++) {
-      const x = 10 + m * measureWidth;
+    for (let m = windowFrom; m < windowTo; m++) {
+      const x = 10 + (m - windowFrom) * measureWidth;
       const treble = new Flow.Stave(x, 15, measureWidth);
       const bass = new Flow.Stave(x, 145, measureWidth);
-      if (m === 0) {
+      if (m === windowFrom) {
         treble.addClef('treble').addKeySignature(key);
         bass.addClef('bass').addKeySignature(key);
         new Flow.StaveConnector(treble, bass).setType(Flow.StaveConnector.type.BRACKET).setContext(ctx).draw();
@@ -154,7 +156,7 @@
       }
       treble.setContext(ctx).draw();
       bass.setContext(ctx).draw();
-      if (m === 0) {
+      if (m === windowFrom) {
         geometry = {
           treble: { topY: treble.getYForLine(0), spacing: treble.getSpacingBetweenLines() },
           bass: { topY: bass.getYForLine(0), spacing: bass.getSpacingBetweenLines() },
