@@ -217,7 +217,20 @@
       (state.loop.on ? ' — boucle m.' + state.loop.start + '→' + state.loop.end : '');
   }
 
+  const scoreCache = new Map(); /* url → données déjà analysées (rechargement instantané) */
+
+  function fetchWithTimeout(url, headers) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    return fetch(url, { headers: headers || {}, signal: ctrl.signal })
+      .finally(() => clearTimeout(timer));
+  }
+
   async function loadScoreFromUrl(url, title) {
+    if (scoreCache.has(url)) {
+      loadScoreData(scoreCache.get(url), title);
+      return;
+    }
     setFeedback('Chargement de « ' + title + ' »…', 'info');
     try {
       const headers = {};
@@ -226,11 +239,15 @@
         const token = ghToken();
         if (token) { headers.Authorization = 'Bearer ' + token; }
       }
-      const res = await fetch(url, { headers });
+      const res = await fetchWithTimeout(url, headers);
       if (!res.ok) { throw new Error('HTTP ' + res.status); }
-      loadScoreData(E.parseMusicXml(await res.text()), title);
+      setFeedback('Analyse de « ' + title + ' »…', 'info');
+      const data = E.parseMusicXml(await res.text());
+      scoreCache.set(url, data);
+      loadScoreData(data, title);
     } catch (e) {
-      setFeedback('✘ Impossible de lire la partition : ' + e.message, 'bad');
+      const msg = e && e.name === 'AbortError' ? 'délai dépassé — réessayez' : e.message;
+      setFeedback('✘ Impossible de lire la partition : ' + msg, 'bad');
     }
   }
 
@@ -686,10 +703,14 @@
   /* ---------- Écouteurs ---------- */
 
   el.lib.addEventListener('change', () => {
-    const url = el.lib.value;
-    if (!url) { return; }
-    const title = el.lib.selectedOptions[0].textContent;
-    loadScoreFromUrl(url, title);
+    try {
+      const opt = el.lib.selectedOptions[0];
+      const url = (opt && opt.value) || el.lib.value;
+      if (!url) { return; }
+      loadScoreFromUrl(url, opt ? opt.textContent : 'Partition');
+    } catch (e) {
+      setFeedback('✘ Erreur bibliothèque : ' + e.message, 'bad');
+    }
   });
   el.libReload.addEventListener('click', loadLibrary);
   el.ghBtn.addEventListener('click', openGhModal);
