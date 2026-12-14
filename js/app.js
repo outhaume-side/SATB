@@ -219,7 +219,7 @@
 
   const scoreCache = new Map();      /* url → texte MusicXML (mémoire) */
   const parsedCache = new Map();     /* url → données analysées (mémoire) */
-  const SCORE_CACHE_NAME = 'satb-scores-v1';
+  const SCORE_CACHE_NAME = 'satb-scores-v2';
 
   function fetchWithTimeout(url, headers) {
     const ctrl = new AbortController();
