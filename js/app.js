@@ -368,7 +368,10 @@
 
   K.setLabelEl(el.kbLabel);
   K.build(el.kb);
-  K.setPressHandler(handleInput);
+  K.setPressHandler((midi) => {
+    A.playTone(midi, undefined, 0.7, 0.18);
+    handleInput(midi);
+  });
   window.SatbEditor.init();
   el.voiceGroup.style.visibility = 'visible';
   el.btnReveal.style.display = 'none';
