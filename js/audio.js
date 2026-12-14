@@ -1,0 +1,94 @@
+/* Lecture audio via Web Audio API : timbre doux type chœur, séquences programmées. */
+(function () {
+  'use strict';
+
+  let ctx = null;
+
+  function audioContext() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+    }
+    if (ctx.state === 'suspended') { ctx.resume(); }
+    return ctx;
+  }
+
+  function midiToFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+
+  function playTone(midi, when, duration, gainValue) {
+    const ac = audioContext();
+    const t0 = when !== undefined ? when : ac.currentTime + 0.01;
+    const dur = duration || 0.8;
+    const gain = gainValue || 0.16;
+
+    const master = ac.createGain();
+    master.gain.setValueAtTime(0.0001, t0);
+    master.gain.linearRampToValueAtTime(gain, t0 + 0.03);
+    master.gain.setValueAtTime(gain, t0 + Math.max(0.05, dur - 0.15));
+    master.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    master.connect(ac.destination);
+
+    const osc1 = ac.createOscillator();
+    osc1.type = 'triangle';
+    osc1.frequency.value = midiToFreq(midi);
+
+    const osc2 = ac.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.value = midiToFreq(midi) * 2;
+    const g2 = ac.createGain();
+    g2.gain.value = 0.25;
+    osc2.connect(g2); g2.connect(master);
+
+    const osc3 = ac.createOscillator();
+    osc3.type = 'sine';
+    osc3.frequency.value = midiToFreq(midi - 12);
+    const g3 = ac.createGain();
+    g3.gain.value = 0.35;
+    osc3.connect(g3); g3.connect(master);
+
+    osc1.connect(master);
+    osc1.start(t0); osc2.start(t0); osc3.start(t0);
+    const stop = t0 + dur + 0.05;
+    osc1.stop(stop); osc2.stop(stop); osc3.stop(stop);
+  }
+
+  /*
+   * Joue une séquence de notes MIDI. Retourne un objet { stop } ; chaque note
+   * déclenche onNote(index) via setTimeout pour synchroniser l'interface.
+   */
+  function playSequence(midis, bpm, onNote, onEnd) {
+    const beat = 60 / (bpm || 80);
+    const ac = audioContext();
+    const start = ac.currentTime + 0.06;
+    const timers = [];
+    let stopped = false;
+
+    midis.forEach((midi, i) => {
+      playTone(midi, start + i * beat, beat * 0.95);
+      const timeout = setTimeout(() => {
+        if (!stopped && onNote) { onNote(i); }
+      }, (start - ac.currentTime + i * beat) * 1000);
+      timers.push(timeout);
+    });
+
+    const endTimeout = setTimeout(() => {
+      if (!stopped && onEnd) { onEnd(); }
+    }, (start - ac.currentTime + midis.length * beat) * 1000);
+    timers.push(endTimeout);
+
+    return {
+      stop() {
+        stopped = true;
+        timers.forEach(clearTimeout);
+      },
+    };
+  }
+
+  function playChord(midis, duration) {
+    const ac = audioContext();
+    const t0 = ac.currentTime + 0.02;
+    midis.forEach((m) => playTone(m, t0, duration || 1.1, 0.1));
+  }
+
+  window.SatbAudio = { playTone, playSequence, playChord, audioContext };
+})();

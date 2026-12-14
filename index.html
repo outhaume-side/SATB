@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trainer SATB — Apprentissage de la lecture de partition</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4/build/cjs/vexflow.js"></script>
+</head>
+<body>
+<header>
+  <h1>🎼 Trainer SATB</h1>
+  <p class="subtitle">Apprentissage du décodage et de la lecture de partitions chorales SATB, avec clavier</p>
+</header>
+
+<nav id="toolbar">
+  <div class="tool-group">
+    <label for="mode">Mode</label>
+    <select id="mode">
+      <option value="decode">Décodage de notes</option>
+      <option value="score" selected>Lecture de partition SATB</option>
+      <option value="ear">Dictée à l'oreille</option>
+    </select>
+  </div>
+  <div class="tool-group">
+    <label for="level">Niveau</label>
+    <select id="level">
+      <option value="facile">Facile</option>
+      <option value="moyen" selected>Moyen</option>
+      <option value="difficile">Difficile</option>
+    </select>
+  </div>
+  <div class="tool-group" id="voice-group">
+    <label for="voice">Voix</label>
+    <select id="voice">
+      <option value="random" selected>Aléatoire</option>
+      <option value="S">Soprano</option>
+      <option value="A">Alto</option>
+      <option value="T">Ténor</option>
+      <option value="B">Basse</option>
+    </select>
+  </div>
+  <div class="tool-group">
+    <label for="key-sel">Tonalité</label>
+    <select id="key-sel">
+      <option value="auto" selected>Auto (selon niveau)</option>
+      <option value="C">Do majeur</option>
+      <option value="G">Sol majeur</option>
+      <option value="D">Ré majeur</option>
+      <option value="A">La majeur</option>
+      <option value="F">Fa majeur</option>
+      <option value="Bb">Si♭ majeur</option>
+      <option value="Eb">Mi♭ majeur</option>
+    </select>
+  </div>
+  <div class="tool-group buttons">
+    <button id="btn-play-all" title="Écouter les 4 voix">🔊 Tout</button>
+    <button id="btn-play-voice" title="Écouter la voix travaillée">🎵 La voix</button>
+    <button id="btn-reveal" title="Afficher la solution (dictée)">👁 Voir</button>
+    <button id="btn-new">⏭ Nouvel exercice</button>
+  </div>
+</nav>
+
+<div id="feedback" class="feedback"></div>
+
+<div class="stats-bar">
+  <span>Streak : <strong id="stat-streak">0</strong></span>
+  <span>Record : <strong id="stat-best">0</strong></span>
+  <span>Session : <strong id="stat-session">—</strong></span>
+  <span>Global : <strong id="stat-global">—</strong></span>
+</div>
+
+<main>
+  <section id="score-panel">
+    <div id="exercise-title"></div>
+    <div id="score"></div>
+  </section>
+
+  <section id="keyboard-panel">
+    <div class="kb-controls">
+      <button id="kb-oct-down" title="Octave −">⬅ Octave −</button>
+      <span id="kb-octave-label">Clavier : C4 → E5</span>
+      <button id="kb-oct-up" title="Octave +">Octave + ➡</button>
+      <span class="kb-help">Touches clavier : <code>A W S E D F T G Y H U J K O L P ;</code></span>
+    </div>
+    <div id="keyboard"></div>
+  </section>
+</main>
+
+<footer>
+  <p>Mode d'emploi : choisis un mode, lis la partition et joue la note demandée sur le clavier.
+  En mode <em>partition SATB</em>, la voix à jouer est surlignée en bleu. Utilise « 🔊 Tout » pour entendre l'harmonie et « 🎵 La voix » pour entendre la ligne à jouer.</p>
+</footer>
+
+<div id="vex-error" class="vex-error hidden">
+  Impossible de charger la bibliothèque de rendu VexFlow (CDN). Vérifie ta connexion internet puis recharge la page.
+</div>
+
+<script src="js/theory.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/keyboard.js"></script>
+<script src="js/exercises.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
