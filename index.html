@@ -54,6 +54,15 @@
       <option value="Eb">Mi♭ majeur</option>
     </select>
   </div>
+  <div class="tool-group">
+    <label for="bpm-slider">Tempo (valeur de la noire)</label>
+    <div class="tempo-control">
+      <button id="bpm-down" title="Plus lent">−</button>
+      <input type="range" id="bpm-slider" min="40" max="168" step="4" value="80">
+      <button id="bpm-up" title="Plus rapide">+</button>
+      <span id="bpm-label">♩ = 80</span>
+    </div>
+  </div>
   <div class="tool-group buttons">
     <button id="btn-editor" title="Saisir ou importer une partition">✏️ Éditeur</button>
     <button id="btn-play" title="Écouter (les 4 voix, ou la voix choisie seule)">▶ Écouter</button>

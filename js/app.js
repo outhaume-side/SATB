@@ -17,6 +17,7 @@
     keyPref: 'auto',
     custom: null,
     othersAudible: true,
+    bpm: 80,
     ex: null,
     idx: 0,
     firstTry: true,
@@ -62,6 +63,7 @@
     mode: $('mode'), level: $('level'), voice: $('voice'), keySel: $('key-sel'),
     voiceGroup: $('voice-group'), btnReveal: $('btn-reveal'),
     playAll: $('btn-play'), others: $('btn-others'), newEx: $('btn-new'),
+    bpmDown: $('bpm-down'), bpmUp: $('bpm-up'), bpmSlider: $('bpm-slider'), bpmLabel: $('bpm-label'),
     feedback: $('feedback'), score: $('score'), title: $('exercise-title'),
     kb: $('keyboard'), kbLabel: $('kb-octave-label'),
     kbDown: $('kb-oct-down'), kbUp: $('kb-oct-up'),
@@ -186,7 +188,7 @@
     if (!state.ex) { return; }
     cancelPlayback();
     const midis = state.ex.midis;
-    const bpm = T.LEVELS[state.level].bpm;
+    const bpm = state.bpm;
     state.locked = true;
     const output = A.createOutput();
     const handle = A.playSequence(midis, bpm, (i) => {
@@ -209,7 +211,7 @@
     const output = A.createOutput();
     const m = state.ex.midiLines;
     const durs = state.ex.durs;
-    const beat = 60 / T.LEVELS[state.level].bpm;
+    const beat = 60 / state.bpm;
     const ac = A.audioContext();
     const base = ac.currentTime + 0.08;
     const uiTimers = [];
@@ -340,7 +342,23 @@
     newExercise();
   });
 
-  el.level.addEventListener('change', () => { state.level = el.level.value; newExercise(); });
+  el.level.addEventListener('change', () => { state.level = el.level.value; setBpm(T.LEVELS[state.level].bpm); newExercise(); });
+
+  /* ---------- Tempo (valeur de la noire) ---------- */
+
+  function setBpm(value) {
+    state.bpm = Math.min(168, Math.max(40, Math.round(value / 4) * 4));
+    el.bpmSlider.value = state.bpm;
+    el.bpmLabel.textContent = '♩ = ' + state.bpm;
+    try { localStorage.setItem('satb-trainer-bpm', String(state.bpm)); } catch (e) { /* ignore */ }
+  }
+  el.bpmDown.addEventListener('click', () => setBpm(state.bpm - 4));
+  el.bpmUp.addEventListener('click', () => setBpm(state.bpm + 4));
+  el.bpmSlider.addEventListener('input', () => setBpm(parseInt(el.bpmSlider.value, 10)));
+  try {
+    const savedBpm = parseInt(localStorage.getItem('satb-trainer-bpm'), 10);
+    if (savedBpm >= 40 && savedBpm <= 168) { state.bpm = savedBpm; }
+  } catch (e) { /* ignore */ }
   el.voice.addEventListener('change', () => { state.voicePref = el.voice.value; newExercise(); });
   el.keySel.addEventListener('change', () => { state.keyPref = el.keySel.value; newExercise(); });
 

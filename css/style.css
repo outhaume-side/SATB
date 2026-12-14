@@ -61,6 +61,11 @@ button:active { transform: translateY(1px); }
 .tool-group.buttons { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tool-group.buttons label { display: none; }
 
+.tempo-control { display: flex; align-items: center; gap: 8px; }
+.tempo-control button { padding: 7px 12px; font-weight: 700; }
+.tempo-control input[type="range"] { width: 120px; accent-color: var(--accent); }
+#bpm-label { min-width: 62px; font-variant-numeric: tabular-nums; color: var(--text); }
+
 #btn-new { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 
 .feedback {
