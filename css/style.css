@@ -229,6 +229,8 @@ footer {
 
 #ed-practice.primary { background: var(--good); border-color: var(--good); color: #08240f; font-weight: 700; margin-left: auto; }
 
+#ed-erase.active { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 700; }
+
 .editor-hint { color: var(--muted); font-size: 0.82rem; margin: 4px 0 10px; }
 
 #reference-viewer {

@@ -113,13 +113,23 @@
       <label>Tonalité
         <select id="ed-key"></select>
       </label>
+      <label>Zoom
+        <select id="ed-zoom">
+          <option value="1" selected>×1</option>
+          <option value="1.5">×1,5</option>
+          <option value="2">×2</option>
+          <option value="3">×3</option>
+        </select>
+      </label>
+      <button id="ed-erase" title="Mode gomme : toucher une note pour la supprimer">🧽 Effacer</button>
       <button id="ed-undo" title="Supprimer la dernière note de la voix">↩ Annuler</button>
       <button id="ed-clear-voice">🗑 Vider la voix</button>
       <button id="ed-clear-all">🗑 Tout vider</button>
       <button id="ed-practice" class="primary">▶ Entraînement sur cette partition</button>
     </div>
     <p class="editor-hint">Cliquez sur les portées pour ajouter des notes à la voix choisie
-    (clé de sol : Soprano/Alto — clé de fa : Ténor/Basse). Astuce : les apps de reconnaissance
+    (clé de sol : Soprano/Alto — clé de fa : Ténor/Basse). Utilisez le zoom pour viser précisément
+    sur mobile, et le mode « 🧽 Effacer » pour supprimer une note en la touchant. Astuce : les apps de reconnaissance
     de partition (PlayScore, ScanScore, MuseScore) exportent du MusicXML que vous pouvez
     importer ici directement.</p>
     <div id="editor-score"></div>

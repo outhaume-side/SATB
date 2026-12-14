@@ -23,6 +23,8 @@
     voice: 'S',
     dur: 1,
     acc: 'auto',
+    erase: false,
+    zoom: 1,
     lines: { S: [], A: [], T: [], B: [] },
     durs: { S: [], A: [], T: [], B: [] },
     pdfDoc: null,
@@ -43,6 +45,8 @@
       dur: document.getElementById('ed-dur'),
       acc: document.getElementById('ed-acc'),
       key: document.getElementById('ed-key'),
+      zoom: document.getElementById('ed-zoom'),
+      erase: document.getElementById('ed-erase'),
       undo: document.getElementById('ed-undo'),
       clearVoice: document.getElementById('ed-clear-voice'),
       clearAll: document.getElementById('ed-clear-all'),
@@ -81,6 +85,11 @@
     els.dur.addEventListener('change', () => { state.dur = parseFloat(els.dur.value); });
     els.acc.addEventListener('change', () => { state.acc = els.acc.value; });
     els.key.addEventListener('change', () => { state.key = els.key.value; render(); });
+    els.zoom.addEventListener('change', () => { state.zoom = parseFloat(els.zoom.value); render(); });
+    els.erase.addEventListener('click', () => {
+      state.erase = !state.erase;
+      els.erase.classList.toggle('active', state.erase);
+    });
     els.undo.addEventListener('click', undo);
     els.clearVoice.addEventListener('click', () => { clearVoice(state.voice); });
     els.clearAll.addEventListener('click', clearAll);
@@ -102,7 +111,9 @@
     const svg = els.score.querySelector('svg');
     if (!svg || e.target.closest('svg') !== svg) { return; }
     const rect = svg.getBoundingClientRect();
-    const y = e.clientY - rect.top;
+    const viewBox = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.height : 0;
+    const scale = viewBox ? viewBox / rect.height : 1;
+    const y = (e.clientY - rect.top) * scale;
     const g = state.geometry;
     const staff = y < (g.treble.topY + g.bass.topY) / 2 ? 'treble' : 'bass';
     if ((staff === 'treble') !== (state.voice === 'S' || state.voice === 'A')) {
@@ -113,6 +124,8 @@
     if (steps < -8 || steps > 14) { return; }
     const sp = TOP_LINE_SP[staff] - steps;
 
+    if (state.erase) { eraseNear(sp); return; }
+
     let alt = null;
     if (state.acc === 'sharp') { alt = (T.KEYS[state.key][T.STEPS[((sp % 7) + 7) % 7]] || 0) + 1; }
     else if (state.acc === 'flat') { alt = (T.KEYS[state.key][T.STEPS[((sp % 7) + 7) % 7]] || 0) - 1; }
@@ -120,6 +133,22 @@
 
     state.lines[state.voice].push({ sp, alt });
     state.durs[state.voice].push(state.dur);
+    render();
+  }
+
+  /* Supprime, dans la voix choisie, la note la plus proche de la position touchée (±1 degré). */
+  function eraseNear(sp) {
+    const line = state.lines[state.voice];
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    line.forEach((n, i) => {
+      const d = Math.abs(n.sp - sp);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    });
+    if (bestIdx >= 0 && bestDist <= 1) {
+      line.splice(bestIdx, 1);
+      state.durs[state.voice].splice(bestIdx, 1);
+    }
     render();
   }
 
@@ -350,6 +379,16 @@
       currentIndex: Math.max(0, state.lines[state.voice].length - 1),
       playedUpTo: Math.max(0, state.lines[state.voice].length - 1),
     });
+    if (state.zoom !== 1) {
+      const svg = els.score.querySelector('svg');
+      if (svg) {
+        const w = parseFloat(svg.getAttribute('width'));
+        const h = parseFloat(svg.getAttribute('height'));
+        svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+        svg.setAttribute('width', Math.round(w * state.zoom));
+        svg.setAttribute('height', Math.round(h * state.zoom));
+      }
+    }
   }
 
   window.SatbEditor = {
