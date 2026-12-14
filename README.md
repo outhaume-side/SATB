@@ -4,6 +4,11 @@ Webapp d'apprentissage du décodage et de la lecture de partitions chorales **SA
 
 ## Fonctionnalités
 
+- **Import de votre propre partition**
+  - Chargez le **PDF** (ou une image) de votre partition : il s'affiche en référence à côté de l'éditeur (PDF.js).
+  - **Saisissez les notes au clic** sur les portées, voix par voix (S/A/T/B), avec figure (croche à ronde), altérations et tonalité ; annulation et effacement inclus.
+  - Ou **importez un fichier MusicXML** (.xml/.mxl) : les 4 voix, les durées, les altérations et la tonalité sont reconnues automatiquement. Les applications de reconnaissance de partition (PlayScore, ScanScore, MuseScan…) exportent du MusicXML : chemin recommandé pour partir d'un PDF scanné — PDF → MusicXML (via l'app d'OMR) → import ici.
+  - Lancez ensuite **▶ Entraînement sur cette partition** : lecture voix par voix, playback de l'harmonie et écoute de la voix choisie fonctionnent sur votre partition.
 - **Trois modes d'entraînement**
   - *Décodage de notes* : une note s'affiche sur une portée (clé de sol ou de fa selon la voix) ; il faut la jouer sur le clavier. Séries de 10 questions.
   - *Lecture de partition SATB* : une vraie partition à deux portées (S+A en clé de sol, T+B en clé de fa) est générée ; la voix à jouer est surlignée en bleu et se joue note par note.
@@ -30,11 +35,12 @@ python3 -m http.server 8000
 
 ```
 index.html          Page unique (interface)
-css/style.css       Styles (thème sombre, clavier, surlignages)
+css/style.css       Styles (thème sombre, clavier, surlignages, éditeur)
 js/theory.js        Notes, tonalités, plages SATB, génération (mélodies + chorales)
 js/exercises.js     Générateurs d'exercices par mode
-js/render.js        Rendu VexFlow (portée simple et double portée SATB)
+js/render.js        Rendu VexFlow (portée simple et double portée SATB, durées libres)
 js/audio.js         Web Audio API (notes, séquences synchronisées à l'UI)
 js/keyboard.js      Clavier pianoforte (souris / tactile / touches clavier)
+js/editor.js        Éditeur de partition (PDF/image en référence, clic-portées, MusicXML)
 js/app.js           Contrôleur : états, boucle de jeu, statistiques
 ```

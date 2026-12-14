@@ -26,7 +26,9 @@
     const key = pickKey(level, keyPref);
     const voice = pickVoice(voicePref);
     const lines = T.generateChorale(key, level);
-    return { type: 'score', key, voice, lines, midiLines: toMidi(lines, key) };
+    const durs = {};
+    T.VOICES.forEach((v) => { durs[v] = lines[v].map(() => 1); });
+    return { type: 'score', key, voice, lines, midiLines: toMidi(lines, key), durs };
   }
 
   function newEar(level, keyPref, voicePref) {
@@ -42,5 +44,5 @@
     return out;
   }
 
-  window.SatbExercises = { newDecode, newScore, newEar };
+  window.SatbExercises = { newDecode, newScore, newEar, pickKey, pickVoice };
 })();

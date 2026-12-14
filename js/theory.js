@@ -43,10 +43,41 @@
     return step + '/' + spOctave(sp);
   }
 
-  function spAccidental(sp, key) {
+  /* Obsolète : conservé pour compatibilité — une note conforme à l'armure n'affiche rien. */
+  function spAccidental() { return null; }
+
+  /*
+   * Note riche : { sp, alt } où alt est l'altération absolue (1 = dièse,
+   * -1 = bémol, 0 = bécarre) ou null/undefined pour l'armure de la tonalité.
+   */
+  function pitchAlter(p, key) {
+    if (typeof p === 'number') { return null; }
+    return (p && p.alt !== undefined && p.alt !== null) ? p.alt : null;
+  }
+
+  function pitchMidi(p, key) {
+    const sp = typeof p === 'number' ? p : p.sp;
     const step = STEPS[spStepIndex(sp)];
-    const alter = KEYS[key][step] || 0;
-    return alter === 0 ? null : (alter > 0 ? '#' : 'b');
+    const keyAlter = KEYS[key][step] || 0;
+    const alt = pitchAlter(p, key);
+    const alter = alt === null ? keyAlter : alt;
+    return (spOctave(sp) + 1) * 12 + STEP_SEMITONES[step] + alter;
+  }
+
+  /* Altération à afficher sur la note : null si l'armure suffit. */
+  function pitchAccidental(p, key) {
+    const sp = typeof p === 'number' ? p : p.sp;
+    const alt = pitchAlter(p, key);
+    if (alt === null) { return null; }
+    const step = STEPS[spStepIndex(sp)];
+    const keyAlter = KEYS[key][step] || 0;
+    if (alt === keyAlter) { return null; }
+    if (alt === 0) { return 'n'; }
+    if (alt === keyAlter + 1) { return '#'; }
+    if (alt === keyAlter - 1) { return 'b'; }
+    if (alt === keyAlter + 2) { return '##'; }
+    if (alt === keyAlter - 2) { return 'bb'; }
+    return null;
   }
 
   const VOICES = ['S', 'A', 'T', 'B'];
@@ -170,6 +201,7 @@
   window.SatbTheory = {
     STEPS, KEYS, KEY_LABELS, VOICES, VOICE_LABELS, VOICE_RANGES, LEVELS,
     spToMidi, spToNoteName, spToVexKey, spAccidental,
+    pitchAlter, pitchMidi, pitchAccidental,
     randomMelody, generateChorale, choice, randomInt,
   };
 })();

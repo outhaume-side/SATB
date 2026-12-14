@@ -202,6 +202,58 @@ footer {
   font-size: 0.85rem;
 }
 
+/* ---------- Éditeur de partition ---------- */
+
+#editor-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+#editor-panel h2 { margin: 0 0 10px; font-size: 1.1rem; }
+
+.editor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.editor-controls label { display: flex; flex-direction: column; gap: 4px; }
+.editor-controls input[type="file"] { color: var(--text); font-size: 0.85rem; max-width: 230px; }
+
+#ed-practice.primary { background: var(--good); border-color: var(--good); color: #08240f; font-weight: 700; margin-left: auto; }
+
+.editor-hint { color: var(--muted); font-size: 0.82rem; margin: 4px 0 10px; }
+
+#reference-viewer {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  background: #fff;
+  text-align: center;
+}
+
+#reference-viewer canvas { display: block; margin: 0 auto; max-width: 100%; }
+#reference-viewer img { display: block; margin: 0 auto; max-width: 100%; }
+
+#editor-score {
+  background: #f7f6f2;
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-height: 120px;
+  overflow-x: auto;
+  cursor: crosshair;
+}
+#editor-score svg { display: block; margin: 0 auto; }
+
 .vex-error {
   max-width: 640px;
   margin: 20px auto;

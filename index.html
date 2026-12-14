@@ -6,6 +6,7 @@
 <title>Trainer SATB — Apprentissage de la lecture de partition</title>
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4/build/cjs/vexflow.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 </head>
 <body>
 <header>
@@ -54,6 +55,7 @@
     </select>
   </div>
   <div class="tool-group buttons">
+    <button id="btn-editor" title="Saisir ou importer une partition">✏️ Éditeur</button>
     <button id="btn-play-all" title="Écouter les 4 voix">🔊 Tout</button>
     <button id="btn-play-voice" title="Écouter la voix travaillée">🎵 La voix</button>
     <button id="btn-reveal" title="Afficher la solution (dictée)">👁 Voir</button>
@@ -71,6 +73,58 @@
 </div>
 
 <main>
+  <section id="editor-panel" class="hidden">
+    <h2>✏️ Saisie / import de partition</h2>
+    <div class="editor-controls">
+      <label>Importer la référence :
+        <input type="file" id="ed-file-pdf" accept=".pdf,application/pdf,image/*">
+      </label>
+      <label>Importer MusicXML :
+        <input type="file" id="ed-file-xml" accept=".xml,.mxl,.musicxml">
+      </label>
+      <span id="ed-page-label" style="display:none"></span>
+      <button id="ed-page-prev" style="display:none" title="Page précédente">◀ Page</button>
+      <button id="ed-page-next" style="display:none" title="Page suivante">Page ▶</button>
+    </div>
+    <div id="reference-viewer" class="hidden">
+      <canvas id="pdf-canvas" class="hidden"></canvas>
+      <img id="ref-img" class="hidden" alt="Partition de référence">
+    </div>
+    <div class="editor-controls">
+      <label>Voix saisie
+        <select id="ed-voice">
+          <option value="S" selected>Soprano</option>
+          <option value="A">Alto</option>
+          <option value="T">Ténor</option>
+          <option value="B">Basse</option>
+        </select>
+      </label>
+      <label>Figure
+        <select id="ed-dur"></select>
+      </label>
+      <label>Altération
+        <select id="ed-acc">
+          <option value="auto" selected>D’après l’armure</option>
+          <option value="sharp">♯ Dièse</option>
+          <option value="flat">♭ Bémol</option>
+          <option value="natural">♮ Bécarre</option>
+        </select>
+      </label>
+      <label>Tonalité
+        <select id="ed-key"></select>
+      </label>
+      <button id="ed-undo" title="Supprimer la dernière note de la voix">↩ Annuler</button>
+      <button id="ed-clear-voice">🗑 Vider la voix</button>
+      <button id="ed-clear-all">🗑 Tout vider</button>
+      <button id="ed-practice" class="primary">▶ Entraînement sur cette partition</button>
+    </div>
+    <p class="editor-hint">Cliquez sur les portées pour ajouter des notes à la voix choisie
+    (clé de sol : Soprano/Alto — clé de fa : Ténor/Basse). Astuce : les apps de reconnaissance
+    de partition (PlayScore, ScanScore, MuseScore) exportent du MusicXML que vous pouvez
+    importer ici directement.</p>
+    <div id="editor-score"></div>
+  </section>
+
   <section id="score-panel">
     <div id="exercise-title"></div>
     <div id="score"></div>
@@ -101,6 +155,7 @@
 <script src="js/render.js"></script>
 <script src="js/keyboard.js"></script>
 <script src="js/exercises.js"></script>
+<script src="js/editor.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

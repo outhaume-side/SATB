@@ -13,14 +13,15 @@
     return window.Vex.Flow;
   }
 
-  function makeNote(Flow, sp, key, clef, duration, style) {
+  function makeNote(Flow, p, key, clef, duration, style) {
+    const sp = typeof p === 'number' ? p : p.sp;
+    const acc = T.pitchAccidental(p, key);
     const note = new Flow.StaveNote({
       keys: [T.spToVexKey(sp, key)],
       duration: duration || 'q',
       clef,
       autoStem: false,
     });
-    const acc = T.spAccidental(sp, key);
     if (acc) { note.addModifier(new Flow.Accidental(acc), 0); }
     if (style) { note.setStyle(style); }
     return note;
@@ -101,17 +102,36 @@
     });
   }
 
-  /* Partition SATB complète : portée en clé de sol (S+A), portée en clé de fa (T+B). */
+  /* Partition SATB complète : portée en clé de sol (S+A), portée en clé de fa (T+B).
+     Notes simples (sp) ou riches ({sp, alt}) ; durées optionnelles en temps (opts.durs).
+     Retourne la géométrie des portées { treble, bass } : { topY, spacing }. */
   function renderScore(container, lines, key, opts) {
     const Flow = assertVex();
     opts = opts || {};
-    const beatsPerMeasure = 4;
-    const beats = lines.S.length;
-    const measureCount = Math.ceil(beats / beatsPerMeasure);
+
+    const DUR_VEX = { 4: 'w', 3: 'h', 2: 'h', 1: 'q', 0.5: '8', 0.25: '16' };
+
+    function chunkByMeasure(arr, durs) {
+      const measures = [[]];
+      let t = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const d = (durs && durs[i]) || 1;
+        const m = Math.floor(t / 4);
+        while (measures.length <= m) { measures.push([]); }
+        measures[m].push({ p: arr[i], dur: d });
+        t += d;
+      }
+      return measures;
+    }
+
+    const chunks = {};
+    T.VOICES.forEach((v) => { chunks[v] = chunkByMeasure(lines[v], opts.durs && opts.durs[v]); });
+    const measureCount = Math.max(1, ...T.VOICES.map((v) => chunks[v].length));
     const measureWidth = 400;
     const width = 20 + measureCount * measureWidth;
     const height = 300;
     const ctx = prepare(container, width, height);
+    let geometry = null;
 
     for (let m = 0; m < measureCount; m++) {
       const x = 10 + m * measureWidth;
@@ -128,6 +148,12 @@
       }
       treble.setContext(ctx).draw();
       bass.setContext(ctx).draw();
+      if (m === 0) {
+        geometry = {
+          treble: { topY: treble.getYForLine(0), spacing: treble.getSpacingBetweenLines() },
+          bass: { topY: bass.getYForLine(0), spacing: bass.getSpacingBetweenLines() },
+        };
+      }
 
       const pairs = [
         ['S', 'A', treble],
@@ -135,27 +161,34 @@
       ];
 
       pairs.forEach(([upper, lower, stave]) => {
-        const notes = [];
-        for (let i = m * beatsPerMeasure; i < Math.min((m + 1) * beatsPerMeasure, beats); i++) {
-          let style = STYLES.default_;
-          const isCurrentVoice = opts.highlightVoice === upper || opts.highlightVoice === lower;
-          if (isCurrentVoice && opts.playedUpTo !== undefined && i < opts.playedUpTo) {
-            style = STYLES.played;
-          }
-          if (isCurrentVoice && opts.currentIndex === i) {
-            style = STYLES.current;
-          }
-          const n = makeNote(Flow, lines[upper][i], key, stave === treble ? 'treble' : 'bass', 'q', style);
-          n.setStemDirection(stave === treble ? (upper === 'S' ? 1 : -1) : (upper === 'T' ? 1 : -1));
-          notes.push(n);
-        }
-        const voiceObj = new Flow.Voice({ numBeats: 4, beatValue: 4 })
-          .setMode(Flow.Voice.Mode.SOFT)
-          .addTickables(notes);
-        new Flow.Formatter().joinVoices([voiceObj]).format([voiceObj], measureWidth - 70);
-        voiceObj.draw(ctx, stave);
+        const clef = stave === treble ? 'treble' : 'bass';
+        [[upper, 1], [lower, -1]].forEach(([v, stemDir]) => {
+          const isCurrentVoice = opts.highlightVoice === v;
+          const items = chunks[v][m] || [];
+          if (!items.length) { return; }
+          const offset = chunks[v].slice(0, m).reduce((sum, chunk) => sum + chunk.length, 0);
+          const notes = items.map((it, local) => {
+            const i = offset + local;
+            let style = STYLES.default_;
+            if (isCurrentVoice && opts.playedUpTo !== undefined && i < opts.playedUpTo) {
+              style = STYLES.played;
+            }
+            if (isCurrentVoice && opts.currentIndex === i) {
+              style = STYLES.current;
+            }
+            const n = makeNote(Flow, it.p, key, clef, DUR_VEX[it.dur] || 'q', style);
+            n.setStemDirection(stemDir);
+            return n;
+          });
+          const voiceObj = new Flow.Voice({ numBeats: 4, beatValue: 4 })
+            .setMode(Flow.Voice.Mode.SOFT)
+            .addTickables(notes);
+          new Flow.Formatter().joinVoices([voiceObj]).format([voiceObj], measureWidth - 70);
+          voiceObj.draw(ctx, stave);
+        });
       });
     }
+    return geometry;
   }
 
   window.SatbRender = { renderDecode, renderMelody, renderScore };

@@ -15,6 +15,7 @@
     level: 'moyen',
     voicePref: 'random',
     keyPref: 'auto',
+    custom: null,
     ex: null,
     idx: 0,
     firstTry: true,
@@ -125,10 +126,25 @@
         ' — ' + T.KEY_LABELS[state.ex.key];
       setFeedback('Lis la note et joue-la sur le clavier.', 'info');
     } else if (state.mode === 'score') {
-      state.ex = E.newScore(state.level, state.keyPref, state.voicePref);
+      if (state.custom) {
+        const c = state.custom;
+        const midiLines = {};
+        T.VOICES.forEach((v) => { midiLines[v] = c.lines[v].map((p) => T.pitchMidi(p, c.key)); });
+        state.ex = {
+          type: 'score',
+          key: c.key,
+          voice: state.voicePref !== 'random' ? state.voicePref : T.choice(T.VOICES),
+          lines: c.lines,
+          midiLines,
+          durs: c.durs,
+        };
+      } else {
+        state.ex = E.newScore(state.level, state.keyPref, state.voicePref);
+      }
       renderScoreCurrent();
-      el.title.textContent = 'Partition SATB — voix à jouer : ' + T.VOICE_LABELS[state.ex.voice] +
-        ' — ' + T.KEY_LABELS[state.ex.key] + ' — ' + state.ex.lines.S.length + ' temps';
+      el.title.textContent = (state.custom ? 'Partition importée — voix à jouer : ' : 'Partition SATB — voix à jouer : ') +
+        T.VOICE_LABELS[state.ex.voice] +
+        ' — ' + T.KEY_LABELS[state.ex.key] + ' — ' + state.ex.midiLines[state.ex.voice].length + ' notes';
       setFeedback('Joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu), note par note. "🎵 La voix" pour l’écouter d’abord.', 'info');
     } else {
       state.ex = E.newEar(state.level, state.keyPref, state.voicePref);
@@ -185,29 +201,40 @@
     if (!state.ex || state.ex.type !== 'score') { return; }
     cancelPlayback();
     const m = state.ex.midiLines;
-    const beats = m.S.length;
+    const durs = state.ex.durs;
     const beat = 60 / T.LEVELS[state.level].bpm;
     const ac = A.audioContext();
     const base = ac.currentTime + 0.08;
     const uiTimers = [];
+    const voices = onlyVoice ? [state.ex.voice] : T.VOICES;
+    let maxBeats = 0;
 
-    for (let i = 0; i < beats; i++) {
-      const when = base + i * beat;
-      if (onlyVoice) {
-        A.playTone(m[state.ex.voice][i], when, beat * 0.95, 0.2);
-      } else {
-        T.VOICES.forEach((v) => {
-          A.playTone(m[v][i], when, beat * 0.95, v === state.ex.voice ? 0.16 : 0.09);
-        });
+    voices.forEach((v) => {
+      let t = 0;
+      m[v].forEach((midi, i) => {
+        const durBeats = (durs && durs[v] && durs[v][i]) || 1;
+        const when = base + t * beat;
+        A.playTone(midi, when, Math.max(0.25, durBeats * beat * 0.95), v === state.ex.voice ? 0.16 : 0.09);
+        if (v === state.ex.voice && !onlyVoice) {
+          uiTimers.push(setTimeout(() => renderScoreCurrent(i), (when - ac.currentTime) * 1000));
+        }
+        t += durBeats;
+      });
+      maxBeats = Math.max(maxBeats, t);
+    });
+    if (onlyVoice) {
+      for (let i = 0; i < m[state.ex.voice].length; i++) {
+        let t = 0;
+        for (let j = 0; j < i; j++) { t += (durs && durs[state.ex.voice] && durs[state.ex.voice][j]) || 1; }
+        uiTimers.push(setTimeout(() => renderScoreCurrent(i), (base - ac.currentTime + t * beat) * 1000));
       }
-      uiTimers.push(setTimeout(() => renderScoreCurrent(i), (when - ac.currentTime) * 1000));
     }
     uiTimers.push(setTimeout(() => {
       state.playback = null;
       state.locked = false;
       renderScoreCurrent();
       setFeedback('À toi : joue la ligne ' + T.VOICE_LABELS[state.ex.voice] + ' (en bleu).', 'info');
-    }, (base - ac.currentTime + beats * beat) * 1000));
+    }, (base - ac.currentTime + maxBeats * beat) * 1000));
 
     state.playback = { stop() { uiTimers.forEach(clearTimeout); } };
     state.locked = true;
@@ -257,7 +284,7 @@
       state.idx += 1;
       state.firstTry = true;
       if (isScore) { renderScoreCurrent(); } else { renderMelodyPractice(); }
-      if (state.idx >= (isScore ? state.ex.midiLines.S.length : state.ex.midis.length)) {
+      if (state.idx >= state.ex.midiLines[state.ex.voice].length) {
         registerAttempt(isScore ? 'score' : 'ear', true);
         state.session.done += 1;
         setFeedback('🎉 Exercice réussi ! "⏭ Nouvel exercice" pour continuer.', 'good');
@@ -300,9 +327,22 @@
   el.keySel.addEventListener('change', () => { state.keyPref = el.keySel.value; newExercise(); });
 
   el.newEx.addEventListener('click', () => {
+    state.custom = null;
     if (state.mode === 'decode' && state.qIndex >= DECODE_QUESTIONS) { state.qIndex = 0; state.session = { attempts: 0, correct: 0, done: 0 }; }
     newExercise();
   });
+
+  function startCustom(score) {
+    state.custom = score;
+    state.mode = 'score';
+    el.mode.value = 'score';
+    el.voiceGroup.style.visibility = 'visible';
+    el.btnReveal.style.display = 'none';
+    document.getElementById('editor-panel').classList.add('hidden');
+    state.session = { attempts: 0, correct: 0, done: 0 };
+    newExercise();
+  }
+  window.SatbEditor.setStartHandler(startCustom);
   el.playAll.addEventListener('click', () => {
     if (state.mode === 'score') { playScore(false); }
     else if (state.mode === 'ear') { playSequenceHighlight(false); }
@@ -329,6 +369,7 @@
   K.setLabelEl(el.kbLabel);
   K.build(el.kb);
   K.setPressHandler(handleInput);
+  window.SatbEditor.init();
   el.voiceGroup.style.visibility = 'visible';
   el.btnReveal.style.display = 'none';
   newExercise();
