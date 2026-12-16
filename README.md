@@ -43,6 +43,20 @@ js/editor.js        Parseur MusicXML + éditeur de corrections (saisie clavier, 
 js/app.js           Lecteur : bibliothèque, pratique, boucle, métronome
 ```
 
+## Ressources et import OMR
+
+- `resources/omr/` : curation datée des dépôts OMR (moteurs homr / Audiveris / oemer, recherche
+  polyphonique, données d'évaluation choral), instantané du README de homr et plan d'intégration.
+- `tools/omr-import/` : script `import.sh` — conversion locale via homr (uvx, backend cpu/cuda),
+  contrôles de sanity (XML sans `<measure>` exclu, signalement des scores de plus de 4 voix),
+  copie dans `library/` et mise à jour de `manifest.json`.
+
+```bash
+cd tools/omr-import
+./import.sh --dry-run scan_page1.png                 # essai sans écriture
+TITLE="Bach BWV 228" ./import.sh page1.png page2.png # import + manifest
+```
+
 ## Historique
 
 La v1 (exercices générés : décodage, chorales aléatoires, dictée) est archivée sous le tag
