@@ -117,12 +117,18 @@
 
     const DUR_VEX = { 4: 'w', 3: 'hd', 2: 'h', 1.5: 'qd', 1: 'q', 0.75: '8d', 0.5: '8', 0.25: '16' };
 
-    function chunkByMeasure(arr, durs) {
+    function chunkByMeasure(arr, durs, starts) {
       const measures = [[]];
       let t = 0;
       for (let i = 0; i < arr.length; i++) {
         const d = (durs && durs[i]) || 1;
-        const m = Math.floor(t / 4);
+        let m;
+        if (starts && starts.length) {
+          m = 0;
+          while (m + 1 < starts.length && t >= starts[m + 1]) { m += 1; }
+        } else {
+          m = Math.floor(t / 4);
+        }
         while (measures.length <= m) { measures.push([]); }
         measures[m].push({ p: arr[i], dur: d });
         t += d;
@@ -131,7 +137,7 @@
     }
 
     const chunks = {};
-    T.VOICES.forEach((v) => { chunks[v] = chunkByMeasure(lines[v], opts.durs && opts.durs[v]); });
+    T.VOICES.forEach((v) => { chunks[v] = chunkByMeasure(lines[v], opts.durs && opts.durs[v], opts.measureStarts); });
     const measureCount = Math.max(1, ...T.VOICES.map((v) => chunks[v].length));
     const measureWidth = 400;
     const windowFrom = opts.measureWindow ? Math.max(0, Math.min(opts.measureWindow.from, measureCount - 1)) : 0;

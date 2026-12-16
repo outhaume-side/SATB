@@ -159,8 +159,33 @@
     return t;
   }
 
+  /* Début (en temps) de la mesure m (1-based) : frontières réelles quand le
+     parseur les fournit (anacrouse, mesures à 3 temps), sinon 4 temps fixes. */
+  function measureStartBeat(m) {
+    const starts = state.score && state.score.measureStarts;
+    if (starts && starts.length) {
+      if (m <= 1) { return 0; }
+      return m - 1 < starts.length ? starts[m - 1] : (state.score.totalBeats || (m - 1) * 4);
+    }
+    return (m - 1) * 4;
+  }
+
+  /* Mesure (1-based) contenant un temps donné. */
+  function measureOfBeat(beat) {
+    const beats = state.score && state.score.measureBeats;
+    if (beats && beats.length) {
+      let t = 0;
+      for (let m = 0; m < beats.length; m++) {
+        if (beat < t + beats[m]) { return m + 1; }
+        t += beats[m];
+      }
+      return beats.length;
+    }
+    return Math.floor(beat / 4) + 1;
+  }
+
   function firstIdxInMeasure(voice, m) {
-    const target = (m - 1) * 4;
+    const target = measureStartBeat(m);
     const d = state.score.durs[voice];
     let t = 0;
     for (let i = 0; i < d.length; i++) {
@@ -191,9 +216,15 @@
       durs[v] = data.durs[v].slice();
       midiLines[v] = lines[v].map((p) => (p.rest ? null : T.pitchMidi(p, key)));
     });
-    const measures = Math.max(1, ...T.VOICES.map((v) =>
-      Math.ceil(durs[v].reduce((s, d) => s + d, 0) / 4)));
-    state.score = { title, key, lines, durs, midiLines, measures };
+    const totalBeats = Math.max(...T.VOICES.map((v) => durs[v].reduce((s, d) => s + d, 0)));
+    const measures = data.measureStarts && data.measureStarts.length
+      ? data.measureStarts.length
+      : Math.max(1, ...T.VOICES.map((v) => Math.ceil(durs[v].reduce((s, d) => s + d, 0) / 4)));
+    state.score = {
+      title, key, lines, durs, midiLines, measures, totalBeats,
+      measureStarts: data.measureStarts && data.measureStarts.length ? data.measureStarts : null,
+      measureBeats: data.measureBeats && data.measureBeats.length ? data.measureBeats : null,
+    };
     state.voice = el.voice.value || 'S';
     state.loop = { on: false, start: 1, end: measures };
     el.loopStart.value = 1;
@@ -219,7 +250,7 @@
 
   const scoreCache = new Map();      /* url → texte MusicXML (mémoire) */
   const parsedCache = new Map();     /* url → données analysées (mémoire) */
-  const SCORE_CACHE_NAME = 'satb-scores-v2';
+  const SCORE_CACHE_NAME = 'satb-scores-v3';
 
   function fetchWithTimeout(url, headers) {
     const ctrl = new AbortController();
@@ -499,10 +530,10 @@
     const v = state.voice;
     const cur = playingIndex !== undefined ? playingIndex : state.idx;
     const beat = beatOf(v, playingIndex !== undefined ? playingIndex : state.idx);
-    let from = Math.floor((beat / 4) / WINDOW_MEASURES) * WINDOW_MEASURES;
+    const curM = measureOfBeat(beat) - 1;
+    let from = Math.floor(curM / WINDOW_MEASURES) * WINDOW_MEASURES;
     if (state.loop.on) {
       const loopStartM = state.loop.start - 1;
-      const curM = Math.floor(beat / 4);
       if (curM >= loopStartM && curM < state.loop.end &&
           curM - loopStartM < WINDOW_MEASURES) {
         from = Math.floor(loopStartM / WINDOW_MEASURES) * WINDOW_MEASURES;
@@ -516,6 +547,7 @@
       currentIndex: playingIndex !== undefined ? playingIndex : undefined,
       playedUpTo: playingIndex !== undefined ? 0 : state.idx,
       measureWindow: { from, to },
+      measureStarts: state.score.measureStarts,
     });
   }
 
@@ -807,7 +839,7 @@
   });
   el.voice.addEventListener('change', () => {
     if (!state.score) { return; }
-    const m = Math.min(state.score.measures, Math.floor(beatOf(state.voice, state.idx) / 4) + 1);
+    const m = Math.min(state.score.measures, measureOfBeat(beatOf(state.voice, state.idx)));
     state.voice = el.voice.value;
     state.idx = firstIdxInMeasure(state.voice, m);
     state.firstTry = true;

@@ -244,19 +244,24 @@
     return null;
   }
 
-  /* Ordre de jeu des mesures avec reprises : répète [début → fin de reprise]
-     et saute les finales (1., 2., …) déjà jouées. Renvoie null si pas de reprise. */
+  /* Ordre de jeu des mesures : reprises avec finales (1., 2., …), puis sauts
+     Da Capo / Dal Segno, Fine et To Coda / Coda. Renvoie null si ni reprise ni saut. */
   function expandOrder(flags) {
     if (!flags || !flags.length) { return null; }
-    if (!flags.some((f) => f.repeatStart || f.repeatEnd)) { return null; }
+    const hasRepeat = flags.some((f) => f.repeatStart || f.repeatEnd);
+    const hasNav = flags.some((f) => f.dacapo || f.dalsegno || f.tocoda || f.coda);
+    if (!hasRepeat && !hasNav) { return null; }
     const N = flags.length;
+    const segnoIdx = flags.findIndex((f) => f.segno);
+    const codaIdx = flags.findIndex((f) => f.coda);
     const order = [];
-    const stack = [0];
-    const passes = {};
+    let stack = [0];
+    let passes = {};
+    const jumps = { dc: false, ds: false, coda: false };
     let curPass = 1;
     let guard = 0;
     let i = 0;
-    while (i < N && guard++ < 5000) {
+    while (i < N && guard++ < 8000) {
       const f = flags[i];
       if (f.endingStart && f.endingStart.length && curPass > 1 &&
           f.endingStart.indexOf(curPass) === -1) {
@@ -285,6 +290,30 @@
         curPass = 1;
         if (stack.length > 1 && stack[stack.length - 1] <= i) { stack.pop(); }
       }
+      /* Fine : fin demandée après un Da Capo / Dal Segno. */
+      if (f.fine && (jumps.dc || jumps.ds)) { break; }
+      /* To Coda : saut vers la case Coda dans le passage final. */
+      if (f.tocoda && (jumps.dc || jumps.ds) && !jumps.coda && codaIdx >= 0) {
+        jumps.coda = true;
+        i = codaIdx;
+        continue;
+      }
+      if (f.dalsegno && !jumps.ds && segnoIdx >= 0) {
+        jumps.ds = true;
+        curPass = 1;
+        stack = [segnoIdx];
+        passes = {};
+        i = segnoIdx;
+        continue;
+      }
+      if (f.dacapo && !jumps.dc) {
+        jumps.dc = true;
+        curPass = 1;
+        stack = [0];
+        passes = {};
+        i = 0;
+        continue;
+      }
       i += 1;
     }
     return order;
@@ -308,9 +337,11 @@
     const measureFlags = [];          /* barres de reprise / finales, partie 1 */
     const mStart = new Map();
     let fifths = null;
+    const measureBeats = []; /* temps réels par mesure (anacrouse, mesures à 3…) */
 
     parts.forEach((part, partIdx) => {
       let divisions = 1;
+      const voiceSums = partIdx === 0 ? new Map() : null;
       Array.from(part.children).forEach((measure) => {
         if (partIdx === 0) {
           const flag = { repeatStart: false, repeatEnd: false, times: 2, endingStart: null, endingStop: false };
@@ -333,6 +364,24 @@
               }
             }
           });
+          measure.querySelectorAll('sound').forEach((snd) => {
+            if (snd.getAttribute('dacapo') === 'yes') { flag.dacapo = true; }
+            if (snd.getAttribute('dalsegno') === 'yes') { flag.dalsegno = true; }
+            if (snd.getAttribute('coda')) { flag.coda = true; }
+            if (snd.getAttribute('tocoda')) { flag.tocoda = true; }
+          });
+          measure.querySelectorAll('direction').forEach((dir) => {
+            if (dir.querySelector('segno')) { flag.segno = true; }
+            if (dir.querySelector('coda')) { flag.coda = true; }
+            dir.querySelectorAll('words').forEach((w) => {
+              const t = (w.textContent || '').toLowerCase();
+              if (/to coda/.test(t)) { flag.tocoda = true; }
+              else if (/da\s?capo|d\.\s?c\./.test(t)) { flag.dacapo = true; }
+              else if (/dal\s?segno|d\.\s?s\./.test(t)) { flag.dalsegno = true; }
+              else if (/(^|\W)coda(\W|$)/.test(t)) { flag.coda = true; }
+              else if (/(^|\W)fine(\W|$)/.test(t)) { flag.fine = true; }
+            });
+          });
           measureFlags.push(flag);
         }
         streams.forEach((notes, id) => { mStart.set(id, notes.length); });
@@ -351,6 +400,7 @@
           const durEl = node.querySelector('duration');
           const durBeats = durEl ? Math.max(0.25, Math.round((parseInt(durEl.textContent, 10) / divisions) * 8) / 8) : 1;
           const voice = node.querySelector('voice') ? node.querySelector('voice').textContent : '1';
+          if (voiceSums && !isChord) { voiceSums.set(voice, (voiceSums.get(voice) || 0) + durBeats); }
           const id = partIdx + ':' + voice;
           if (!streams.has(id)) {
             streams.set(id, []);
@@ -396,6 +446,12 @@
         streams.forEach((notes, id) => {
           slicesByStream.get(notes).push([mStart.get(id), notes.length]);
         });
+        if (voiceSums) {
+          let mBeats = 0;
+          voiceSums.forEach((s) => { if (s > mBeats) { mBeats = s; } });
+          measureBeats.push(Math.max(0.25, Math.round(mBeats * 4) / 4));
+          voiceSums.clear();
+        }
       });
     });
 
@@ -448,11 +504,16 @@
       lines[v] = seq.map((n) => (n.rest ? { rest: true, dur: n.dur } : { sp: n.sp, alt: n.alt }));
       durs[v] = seq.map((n) => n.dur);
     });
+    const measureStarts = []; /* temps de début de chaque mesure */
+    let startAcc = 0;
+    measureBeats.forEach((b) => { measureStarts.push(startAcc); startAcc += b; });
     return {
       key: fifths !== null ? KEY_FROM_FIFTHS[fifths] : 'C',
       lines,
       durs,
       repeats: !!order && order.length > measureFlags.length,
+      measureBeats,
+      measureStarts,
     };
   }
 
